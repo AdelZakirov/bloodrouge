@@ -33,3 +33,19 @@ test "stems are those of the direct port" {
         assert stemmed(word.clone()) == bloodrouge.porter.stem(word.clone())
     }
 }
+
+test "a remembered stem is that of the same word" {
+    let r = std.rand.seeded(10)
+    let v = bloodrouge.vocabulary.Vocabulary.new()
+    let s = bloodrouge.vocabulary.Stems.new(true)
+    v.start(1)
+    for _ in 0..200000u64 {
+        // many words with one first or one second half, so that they meet in one place
+        let word = match r.below(3) { 0 => "internat", 1 => "", _ => "x" }
+        for _ in 0..1 + r.below(4) { word.push_byte((97 + r.below(9)).to_u8()) }
+        word.push(match r.below(4) { 0 => "ing", 1 => "ed", 2 => "able", _ => "" })
+        let text: [u8; 32] = ['~'; 32]
+        for i in 0..word.len() { text[i] = word.byte(i) }
+        assert s.key(mut v, text, 0, word.len(), true) == s.key(mut v, text, 0, word.len(), false)
+    }
+}

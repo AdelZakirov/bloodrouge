@@ -23,6 +23,9 @@ def words(r, n, variety):
         k = r.random()
         if k < 0.55:
             out.append("w%d" % r.randrange(variety))
+        elif k < 0.6:
+            # words that are told apart only by their second half
+            out.append("internat" + "".join(r.choice("abcdefghi") for _ in range(r.randint(1, 5))) + r.choice(ENDINGS))
         elif k < 0.95:
             w = WORDS[int(len(WORDS) * r.random() ** 3) % max(1, variety * 20)] if r.random() < 0.7 else r.choice(WORDS)
             out.append(w + r.choice(ENDINGS) if r.random() < 0.3 else w)
