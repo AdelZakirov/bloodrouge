@@ -1,0 +1,19 @@
+[package]
+name = "rivals"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+rougers = { path = "../../../work/src/rougers/crates/rougers" }
+mimalloc = { version = "=0.1.52", default-features = false, optional = true }
+rustc-hash = { version = "2.1", optional = true }
+
+[features]
+fx = ["dep:rustc-hash"]
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[workspace]

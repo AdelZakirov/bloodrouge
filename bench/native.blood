@@ -1,0 +1,69 @@
+namespace bloodrouge.bench
+
+/// `native ENGINE SET.pairs [--types rouge1,rouge2,rougeL,rougeLsum] [--stem] [--rounds 7] [--out SCORES.bin]`
+/// does what `bench/rust` does for the Rust programs, and prints the same line of JSON.
+pub fn main() -> u8 fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let a = std.os.args()
+        let blob = std.sys.Fs.read(a[1])?
+        let texts = split(blob)
+        let kinds: Vec<bloodrouge.Kind> = []
+        for name in (option(a, "--types") ?? "rouge1,rouge2,rougeL,rougeLsum").split(",") {
+            let .Some(k) = bloodrouge.Kind.parse(name) else { return 2 }
+            kinds.push(k)
+        }
+        let stem = a.contains("--stem")
+        let rounds = std.num.parse_u64(option(a, "--rounds") ?? "7") catch { _ => 7 }
+        let out = option(a, "--out")
+        match a[0] {
+            "direct" => measure(a[0], texts, rounds, out, { t, p => bloodrouge.direct.score(kinds, stem, t, p) })?,
+            _ => return 2,
+        }
+    }
+    0
+}
+
+/// Each text is its length in four bytes, then its bytes.
+fn split(blob: [u8]) -> Vec<[u8]> {
+    let out: Vec<[u8]> = []
+    let at: u64 = 0
+    while at < blob.len() {
+        let n = std.bytes.load_u32_le(blob, at).to_u64()
+        out.push(blob[at + 4..at + 4 + n])
+        at += 4 + n
+    }
+    out
+}
+
+fn option(a: Vec<str>, name: str) -> Option<str> {
+    for i in 0..a.len() {
+        if a[i] == name { return a.get_cloned(i + 1) }
+    }
+    .None
+}
+
+fn measure(name: str, texts: Vec<[u8]>, rounds: u64, out: Option<str>, score: ([u8], [u8]) -> Vec<bloodrouge.Score>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let pairs = texts.len() / 2
+    let totals: Vec<u64> = []
+    for r in 0..=rounds {
+        let t0 = std.perf.now_ns()
+        for i in 0..pairs {
+            let s = score(texts[2 * i], texts[2 * i + 1])
+            let _ = s.len().black_box()
+        }
+        if r > 0 { totals.push(std.perf.now_ns() - t0) }
+    }
+    totals.sort()
+    if out is .Some(path) {
+        let b = std.bytes.Bytes.new()
+        for i in 0..pairs {
+            for s in score(texts[2 * i], texts[2 * i + 1]) {
+                b.push_u64_le(s.precision.to_bits())
+                b.push_u64_le(s.recall.to_bits())
+                b.push_u64_le(s.fmeasure.to_bits())
+            }
+        }
+        std.sys.Fs.write(path, b.into_vec())?
+    }
+    std.sys.Stdio.write_out("{\"engine\":\"$name\",\"pairs\":$pairs,\"ns_per_pair\":${totals[rounds / 2] / pairs},\"best_ns_per_pair\":${totals[0] / pairs}}\n")?
+}

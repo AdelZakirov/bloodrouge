@@ -1,0 +1,4 @@
+Package {
+    name: "bloodrouge"
+    ffi: Ffi { symbols: ["bloodrouge_*"] }
+}

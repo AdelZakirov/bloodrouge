@@ -1,0 +1,31 @@
+namespace bloodrouge
+
+@derive(Copy, Eq, Show)
+pub struct Score { pub precision: f64, pub recall: f64, pub fmeasure: f64 }
+
+/// What to compute: `rouge1` to `rouge9`, `rougeL`, `rougeLsum`.
+@derive(Copy, Eq, Show)
+pub enum Kind { N { n: u64 }, L, Lsum }
+
+pub fn fmeasure(precision: f64, recall: f64) -> f64 {
+    if precision + recall > 0.0 { 2.0 * precision * recall / (precision + recall) } else { 0.0 }
+}
+
+pub fn Score.of(hits: u64, target: u64, prediction: u64) -> Score {
+    let precision = hits.to_f64() / prediction.to_f64()
+    let recall = hits.to_f64() / target.to_f64()
+    Score { precision, recall, fmeasure: fmeasure(precision, recall) }
+}
+
+pub fn Score.zero() -> Score { Score { precision: 0.0, recall: 0.0, fmeasure: 0.0 } }
+
+/// `rouge1`, .., `rouge9`, `rougeL`, `rougeLsum`.
+pub fn Kind.parse(name: str) -> Option<Kind> {
+    if name == "rougeL" { return .Some(.L) }
+    if name == "rougeLsum" { return .Some(.Lsum) }
+    if name.len() == 6 && name.starts_with("rouge") {
+        let d = name.byte(5)
+        if d >= '1' && d <= '9' { return .Some(.N { n: (d - '0').to_u64() }) }
+    }
+    .None
+}

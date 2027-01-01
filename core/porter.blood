@@ -1,0 +1,225 @@
+// A port of `nltk/stem/porter.py` (NLTK 3.10.4, mode NLTK_EXTENSIONS), Copyright (C) 2001-2026 NLTK Project,
+// Apache License 2.0. Changed: rewritten in Blood, for words of a-z and 0-9 only, the other two modes left out.
+namespace bloodrouge.porter
+
+@derive(Copy)
+enum When { Always, Positive, AboveOne, Logi, Ion }
+
+@derive(Copy)
+struct Rule { suffix: view str, put: view str, when: When = .Positive }
+
+fn is_vowel(c: u8) -> bool { c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u' }
+
+fn is_consonant(word: [u8], i: u64) -> bool {
+    if is_vowel(word[i]) { return false }
+    if word[i] == 'y' {
+        let negate = false
+        let at = i
+        while at > 0 && word[at] == 'y' {
+            negate = !negate
+            at -= 1
+        }
+        return !is_vowel(word[at]) != negate
+    }
+    true
+}
+
+/// How often a vowel is followed by a consonant.
+fn measure(stem: [u8]) -> u64 {
+    let n: u64 = 0
+    let last = true
+    for i in 0..stem.len() {
+        let flag = if is_vowel(stem[i]) { false } else if stem[i] == 'y' { i == 0 || !last } else { true }
+        if flag && !last { n += 1 }
+        last = flag
+    }
+    n
+}
+
+fn contains_vowel(stem: [u8]) -> bool {
+    let last = true
+    for i in 0..stem.len() {
+        last = if is_vowel(stem[i]) { false } else if stem[i] == 'y' { i == 0 || !last } else { true }
+        if !last { return true }
+    }
+    false
+}
+
+fn ends_double_consonant(word: [u8]) -> bool {
+    let n = word.len()
+    n >= 2 && word[n - 1] == word[n - 2] && is_consonant(word, n - 1)
+}
+
+fn ends_cvc(word: [u8]) -> bool {
+    let n = word.len()
+    if n >= 3 && is_consonant(word, n - 3) && !is_consonant(word, n - 2) && is_consonant(word, n - 1) {
+        let c = word[n - 1]
+        if c != 'w' && c != 'x' && c != 'y' { return true }
+    }
+    n == 2 && !is_consonant(word, 0) && is_consonant(word, 1)
+}
+
+/// `word` without its last `cut` letters, then `put`.
+fn swapped(word: str, cut: u64, put: str) -> str {
+    let s = word[..word.len() - cut].clone()
+    s.push(put)
+    s
+}
+
+fn holds(when: When, word: str, stem: [u8]) -> bool {
+    match when {
+        .Always => true,
+        .Positive => measure(stem) > 0,
+        .AboveOne => measure(stem) > 1,
+        .Logi => measure(word[..word.len() - 3]) > 0,
+        .Ion => measure(stem) > 1 && (stem[stem.len() - 1] == 's' || stem[stem.len() - 1] == 't'),
+    }
+}
+
+/// The first rule whose suffix the word has is the only one tried.
+fn apply(move word: str, rules: [Rule]) -> str {
+    for r in rules {
+        if word.ends_with(r.suffix) {
+            if holds(r.when, word, word[..word.len() - r.suffix.len()]) { return swapped(word, r.suffix.len(), r.put) }
+            return word
+        }
+    }
+    word
+}
+
+fn step1a(move word: str) -> str {
+    if word.len() == 4 && word.ends_with("ies") { return swapped(word, 3, "ie") }
+    apply(move word, [
+        Rule { suffix: "sses", put: "ss", when: .Always },
+        Rule { suffix: "ies", put: "i", when: .Always },
+        Rule { suffix: "ss", put: "ss", when: .Always },
+        Rule { suffix: "s", put: "", when: .Always },
+    ])
+}
+
+fn step1b(move word: str) -> str {
+    if word.ends_with("ied") { return swapped(word, 3, if word.len() == 4 { "ie" } else { "i" }) }
+    if word.ends_with("eed") {
+        if measure(word[..word.len() - 3]) > 0 { return swapped(word, 1, "") }
+        return word
+    }
+    let cut: u64 = 0
+    if word.ends_with("ed") && contains_vowel(word[..word.len() - 2]) { cut = 2 } else if word.ends_with("ing") && contains_vowel(word[..word.len() - 3]) { cut = 3 }
+    if cut == 0 { return word }
+    let stem = swapped(word, cut, "")
+    if stem.ends_with("at") || stem.ends_with("bl") || stem.ends_with("iz") { return swapped(stem, 0, "e") }
+    if ends_double_consonant(stem) {
+        let c = stem.byte(stem.len() - 1)
+        if c != 'l' && c != 's' && c != 'z' { return swapped(stem, 1, "") }
+        return stem
+    }
+    if measure(stem) == 1 && ends_cvc(stem) { return swapped(stem, 0, "e") }
+    stem
+}
+
+fn step1c(move word: str) -> str {
+    if word.ends_with("y") && word.len() > 2 && is_consonant(word[..word.len() - 1], word.len() - 2) { return swapped(word, 1, "i") }
+    word
+}
+
+fn step2(move word: str) -> str {
+    if word.ends_with("alli") && measure(word[..word.len() - 4]) > 0 { return step2(swapped(word, 4, "al")) }
+    apply(move word, [
+        Rule { suffix: "ational", put: "ate" },
+        Rule { suffix: "tional", put: "tion" },
+        Rule { suffix: "enci", put: "ence" },
+        Rule { suffix: "anci", put: "ance" },
+        Rule { suffix: "izer", put: "ize" },
+        Rule { suffix: "bli", put: "ble" },
+        Rule { suffix: "alli", put: "al" },
+        Rule { suffix: "entli", put: "ent" },
+        Rule { suffix: "eli", put: "e" },
+        Rule { suffix: "ousli", put: "ous" },
+        Rule { suffix: "ization", put: "ize" },
+        Rule { suffix: "ation", put: "ate" },
+        Rule { suffix: "ator", put: "ate" },
+        Rule { suffix: "alism", put: "al" },
+        Rule { suffix: "iveness", put: "ive" },
+        Rule { suffix: "fulness", put: "ful" },
+        Rule { suffix: "ousness", put: "ous" },
+        Rule { suffix: "aliti", put: "al" },
+        Rule { suffix: "iviti", put: "ive" },
+        Rule { suffix: "biliti", put: "ble" },
+        Rule { suffix: "fulli", put: "ful" },
+        Rule { suffix: "logi", put: "log", when: .Logi },
+    ])
+}
+
+fn step3(move word: str) -> str {
+    apply(move word, [
+        Rule { suffix: "icate", put: "ic" },
+        Rule { suffix: "ative", put: "" },
+        Rule { suffix: "alize", put: "al" },
+        Rule { suffix: "iciti", put: "ic" },
+        Rule { suffix: "ical", put: "ic" },
+        Rule { suffix: "ful", put: "" },
+        Rule { suffix: "ness", put: "" },
+    ])
+}
+
+fn step4(move word: str) -> str {
+    apply(move word, [
+        Rule { suffix: "al", put: "", when: .AboveOne },
+        Rule { suffix: "ance", put: "", when: .AboveOne },
+        Rule { suffix: "ence", put: "", when: .AboveOne },
+        Rule { suffix: "er", put: "", when: .AboveOne },
+        Rule { suffix: "ic", put: "", when: .AboveOne },
+        Rule { suffix: "able", put: "", when: .AboveOne },
+        Rule { suffix: "ible", put: "", when: .AboveOne },
+        Rule { suffix: "ant", put: "", when: .AboveOne },
+        Rule { suffix: "ement", put: "", when: .AboveOne },
+        Rule { suffix: "ment", put: "", when: .AboveOne },
+        Rule { suffix: "ent", put: "", when: .AboveOne },
+        Rule { suffix: "ion", put: "", when: .Ion },
+        Rule { suffix: "ou", put: "", when: .AboveOne },
+        Rule { suffix: "ism", put: "", when: .AboveOne },
+        Rule { suffix: "ate", put: "", when: .AboveOne },
+        Rule { suffix: "iti", put: "", when: .AboveOne },
+        Rule { suffix: "ous", put: "", when: .AboveOne },
+        Rule { suffix: "ive", put: "", when: .AboveOne },
+        Rule { suffix: "ize", put: "", when: .AboveOne },
+    ])
+}
+
+fn step5a(move word: str) -> str {
+    if word.ends_with("e") {
+        let m = measure(word[..word.len() - 1])
+        if m > 1 || (m == 1 && !ends_cvc(word[..word.len() - 1])) { return swapped(word, 1, "") }
+    }
+    word
+}
+
+fn step5b(move word: str) -> str {
+    if word.ends_with("ll") && measure(word[..word.len() - 1]) > 1 { return swapped(word, 1, "") }
+    word
+}
+
+fn irregular(word: str) -> Option<view str> {
+    match word {
+        "sky" | "skies" => .Some("sky"),
+        "dying" => .Some("die"),
+        "lying" => .Some("lie"),
+        "tying" => .Some("tie"),
+        "news" => .Some("news"),
+        "innings" | "inning" => .Some("inning"),
+        "outings" | "outing" => .Some("outing"),
+        "cannings" | "canning" => .Some("canning"),
+        "howe" => .Some("howe"),
+        "proceed" => .Some("proceed"),
+        "exceed" => .Some("exceed"),
+        "succeed" => .Some("succeed"),
+        _ => .None,
+    }
+}
+
+/// The stem of a word of a-z and 0-9.
+pub fn stem(move word: str) -> str {
+    if irregular(word) is .Some(s) { return s.to_owned() }
+    if word.len() <= 2 { return word }
+    step5b(step5a(step4(step3(step2(step1c(step1b(step1a(move word))))))))
+}
