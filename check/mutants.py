@@ -37,7 +37,7 @@ FAULTS = [
     ("a number taken for that of the type before", "python/core.c", "these != ints || memcmp(v + k, v + k - 3, sizeof(double))", "these != ints || memcmp(v + k, v + k - 3, 1)"),
     ("settings changed on the way not seen", "python/core.c", "if (tokenizer != s->tokenizer || split != s->split) return 0;", ""),
     ("garbage collection left off", "python/core.c", "if (collecting) PyGC_Enable();", ""),
-    ("sentences numbered where the mark of the last word is", "core/lcs.blood", "places[n] = k << 32 | j", "places[n] = (k & 0x7fffff) << 32 | j"),
+    ("sentences numbered where the mark of the last word is", "core/lcs.blood", "places[n] = k << 32 | j", "places[n] = k << 40 | j"),
     ("Ctrl-C in a batch not heard", "python/core.c", "PyErr_CheckSignals() < 0", "0"),
     ("a cycle through the scorer not seen", "python/core.c", "Py_VISIT(s->tokenizer);", ""),
     ("the processors counted in a way macOS has not", "python/bloodrouge/rouge_scorer.py", "except AttributeError:", "except KeyError:"),
