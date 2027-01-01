@@ -28,3 +28,7 @@ No difference in any of them:
 
 Of 31 faults put into the code, the checks noticed all 31. In an earlier run two had gone unnoticed: stems remembered by half
 of their word, for which there is a test now, and an irregular word left out, which the tests in Blood notice.
+
+That run was on Linux. Most of these checks, with fewer random pairs and words, also run on GitHub for every change
+(`.github/workflows/wheels.yml`): on Linux and on macOS with Apple silicon, with Python 3.10, 3.12 and 3.14, on the very wheels
+that are then published.
