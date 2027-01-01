@@ -14,6 +14,10 @@ scores["rouge1"].fmeasure
 New beside what `rouge-score` has: `scorer.score_batch(targets, predictions, threads=None)`, the same as `score` in a
 loop, on several threads.
 
+```
+pip install bloodrouge
+```
+
 ## Numbers
 
 Microseconds a pair through Python, `score` in a loop on one thread of an i7-13700, for rouge1, rouge2, rougeL and rougeLsum
@@ -47,8 +51,13 @@ The reference is `rouge-score` 0.1.2 with NLTK 3.10.4. How that is checked is in
 ## What is not
 
 - A text of 4 GiB or more is refused with an `OverflowError`.
-- Wheels are for Linux on x86-64 with AVX2 (processors from about 2013 on) and glibc 2.17 or later, Python 3.10 or later.
-  On an older processor the import fails with an `ImportError` that says so.
+- Wheels are for Python 3.10 or later on
+  - Linux on x86-64 with AVX2 (processors from about 2013 on) and glibc 2.17 or later; on an older processor the import
+    fails with an `ImportError` that says so;
+  - macOS 15 or later on Apple silicon. The scores are checked there too; the speed has not been measured.
+
+  Not on Windows, Intel Macs or Linux on ARM.
+- Blood is an early pre-alpha language. That is why the checks are as thorough as they are.
 - The command-line tools of `rouge-score` (`rouge.py`, `io.py`, `create_pyrouge_files.py`) are not here, and the message
   "Using default tokenizer." is not logged.
 - `DefaultTokenizer` has no NLTK stemmer inside: its private attribute `_stemmer` is another object.

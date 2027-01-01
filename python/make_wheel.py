@@ -9,6 +9,7 @@ import base64, hashlib, os, re, subprocess, sys, sysconfig, tempfile, zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+HOME = "https://github.com/AdelZakirov/bloodrouge"
 MAC = sys.platform == "darwin"
 CC = os.environ.get("CC", "clang" if MAC else "clang-18")
 LD = os.environ.get("LD", "/usr/bin/ld.lld")
@@ -89,7 +90,7 @@ def main():
     files["bloodrouge/py.typed"] = b""
     with tempfile.TemporaryDirectory() as tmp:
         files["bloodrouge/_core.abi3.so"] = build(Path(tmp)).read_bytes()
-    files[f"{info}/METADATA"] = (METADATA.format(version=version) + (ROOT / "README.md").read_text()).encode()
+    files[f"{info}/METADATA"] = (METADATA.format(version=version, home=HOME) + re.sub(r"\]\((?!http)", f"]({HOME}/blob/v{version}/", (ROOT / "README.md").read_text())).encode()
     files[f"{info}/WHEEL"] = ("Wheel-Version: 1.0\nGenerator: bloodrouge\nRoot-Is-Purelib: false\n" + "".join(f"Tag: cp310-abi3-{p}\n" for p in TAG.split("-")[2].split("."))).encode()
     for name, path in {"LICENSE": ROOT / "LICENSE", "NOTICE": ROOT / "NOTICE", "LICENSE-blood.txt": BLOOD / "LICENSE", "LICENSE-unicode.txt": BLOOD / "UNICODE-LICENSE.txt"}.items():
         files[f"{info}/licenses/{name}"] = path.read_bytes()
@@ -112,6 +113,8 @@ Name: bloodrouge
 Version: {version}
 Summary: ROUGE with exactly the scores of Google's rouge-score, several times faster; the core is written in Blood
 Author: Adel Zakirov
+Project-URL: Source, {home}
+Project-URL: Benchmarks, {home}/blob/main/docs/RESULTS.md
 License-Expression: Apache-2.0 AND MIT AND Unicode-3.0
 License-File: LICENSE
 License-File: NOTICE

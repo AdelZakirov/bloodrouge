@@ -10,7 +10,7 @@ shows every bit of a float and tells `0` from `0.0`. All of these must find no d
 | `check/random_pairs.py --long` | The same with texts of up to 3,000 words |
 | `check/characters.py` | Every code point, lone surrogates too, with and without stemming |
 | `check/stems.py` | The stemmer against NLTK's, on word lists and on made-up words |
-| `check/edges.py` | 981 calls at the corners of the interface: empty texts, wrong types, bytes, ties in `score_multi`, batches of many sizes, settings changed on the way, tokenizers that return odd things, pickling, bootstrap intervals from a fixed seed; answers and errors must be equal |
+| `check/edges.py` | 987 calls at the corners of the interface: empty texts, wrong types, bytes, ties in `score_multi`, batches of many sizes, settings changed on the way, tokenizers that return odd things, pickling, bootstrap intervals from a fixed seed; answers and errors must be equal |
 | `check/long_run.py` | Memory, threads, forks |
 | `blood test` | The fast way against the direct port, in Blood |
 | `check/mutants.py` | Puts faults into the code, one at a time; the checks must notice each |
@@ -22,7 +22,7 @@ No difference in any of them:
 - random pairs: 120,000 for each of the 11 types, with and without stemming, and 1,000 long ones;
 - real texts (`--file`, see `bench/real.py`): the whole test sets of XSum, CNN/DailyMail and PubMed, 29,482 pairs, the same types;
 - stems: 272,295 different words from NLTK's and the system's word lists, and 3,000,000 made-up ones;
-- 1,114,112 code points; 981 calls at the corners; 40 tests of the original;
+- 1,114,112 code points; 987 calls at the corners; 40 tests of the original;
 - `check/long_run.py`: 100 rounds of everything leave the process no larger; 8 threads on one scorer and 4 forked processes
   get the same scores.
 

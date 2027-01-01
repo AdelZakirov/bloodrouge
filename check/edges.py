@@ -2,7 +2,7 @@
 
     NLTK_DATA=... python check/edges.py
 """
-import copy, gc, pickle, sys
+import copy, gc, pickle, re, sys
 
 import numpy as np
 import bloodrouge.rouge_scorer, bloodrouge.scoring, bloodrouge.tokenize, bloodrouge.tokenizers
@@ -164,7 +164,8 @@ def main():
                 got.append(repr(call(Package(p))))
             except Exception as e:
                 # whether the message of an error names six or us does not matter
-                got.append(f"{type(e).__name__}: {e}")
+                # nor does it that Python 3.14 names the key a list was in, which here is a tuple there and none with us
+                got.append(f"{type(e).__name__}: " + re.sub(r"^cannot use '\w+' as a dict key \((.*)\)$", r"\1", str(e)))
         n += 1
         if got[0] != got[1]:
             differ += 1
