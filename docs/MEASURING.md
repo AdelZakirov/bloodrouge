@@ -75,3 +75,12 @@ Python 3.12, one thread: the same pairs, `score` in a loop, building the diction
   `bench/synth.py` stays for those who do not want to download 105 MB.
 - 2027-01-01: everything measured before 13:25 was thrown away for the same reason as above: the other project's runs did not
   take the lock, and both programs had half of one core each. Since then both projects take one lock.
+- 2027-01-01, after the first complete results: the owner asked to win where we lost or won least. Changed since then:
+  - `direct`, in Blood and in Rust alike: a row of the table of common subsequences is made as it is filled, instead of a whole
+    table of zeros first. Both gain by it; it is still the original's algorithm, cell by cell.
+  - `fast`: the table of words asks one question a word that is easy to guess instead of two that are not; pairs of words have a
+    smaller table of their own; on the way to rougeLsum the words that a sentence of the reference has not are left out; stems
+    are remembered in twice as many places, two for a word; long references take 128 rows at a time.
+  - Python: the objects of a batch are made while other threads still score, and with the garbage collector paused; one call
+    into C for `score`.
+  All tables were measured anew, rivals included.

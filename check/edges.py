@@ -2,7 +2,7 @@
 
     NLTK_DATA=... python check/edges.py
 """
-import copy, pickle, sys
+import copy, gc, pickle, sys
 
 import numpy as np
 import bloodrouge.rouge_scorer, bloodrouge.scoring, bloodrouge.tokenize, bloodrouge.tokenizers
@@ -97,6 +97,39 @@ def cases():
         def lower(self):
             return "something else"
 
+    def batch(p, targets, predictions, types=ALL, threads=3):
+        s = p.scorer.RougeScorer(types, use_stemmer=True)
+        if hasattr(s, "score_batch"):
+            return s.score_batch(targets, predictions, threads=threads), gc.isenabled()
+        return [s.score(t, q) for t, q in zip(targets, predictions)], gc.isenabled()
+
+    for n in (0, 1, 2, 47, 1000, 3001):
+        many = [" ".join(LOG.split()[: i % 7]) + "\n" * (i % 3) + FOX * (i % 5) for i in range(n)]
+        for threads in (1, 2, 7):
+            yield f"a batch of {n} on {threads}", lambda p, m=many, k=threads: batch(p, m, m[::-1], threads=k)
+    yield "a batch from generators", lambda p: batch(p, [FOX, LOG, ""], (x for x in [LOG, FOX, LOG])) if p.scorer is not rouge_score.rouge_scorer else batch(p, [FOX, LOG, ""], [LOG, FOX, LOG])
+    yield "a batch with derived strs", lambda p: batch(p, [np.str_(FOX), LOG], [LOG, Shouting(FOX)])
+
+    def without_collection(p):
+        gc.disable()
+        try:
+            return batch(p, [FOX] * 200, [LOG] * 200)
+        finally:
+            gc.enable()
+
+    yield "a batch without garbage collection", without_collection
+    yield "types made on the way", lambda p: [p.scorer.RougeScorer(["".join(["rou", "ge", x]) for x in "1L"]).score(FOX, LOG) for _ in range(2)]
+
+    def changed(p):
+        s, out = p.scorer.RougeScorer(["rouge1", "rougeLsum"]), []
+        two = "One is here. Two is there."
+        for split in (False, True, False):
+            s._split_summaries = split
+            out += [s.score(two, "Two is there. One is here."), s.score(two, two)]
+        s._tokenizer = p.tokenizers.DefaultTokenizer(True)
+        return out + [s.score("running", "runs"), s.score("running", "runs")]
+
+    yield "settings changed on the way", changed
     yield "a derived str", lambda p: p.scorer.RougeScorer(["rouge1", "rougeL"]).score(Shouting(FOX), LOG)
 
     def aggregate(p, rows, seed=7, make=None, **k):

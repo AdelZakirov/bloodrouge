@@ -53,14 +53,20 @@ class RougeScorer(scoring.BaseScorer):
                 and all(type(t) is str and t in _CODES for t in types)
             ):
                 codes = bytes(_CODES[t] for t in types)
-                self._core = _core.Scorer(key[0], codes, self._tokenizer._stemmer is not None, scoring.Score)
+                self._core = _core.Scorer(key[0], codes, self._tokenizer._stemmer is not None, scoring.Score, self._tokenizer, self._split_summaries)
         return self._core
 
     def score(self, target, prediction):
         """A dict of `Score` by type."""
+        native = self._core
+        if native is not None:
+            scores = native.score(target, prediction, self.rouge_types, self._tokenizer, self._split_summaries)
+            if scores is not None:
+                return scores
+        # the first time, or something is out of the ordinary
         native = self._native()
         if native is not None:
-            scores = native.score(_plain(target), _plain(prediction))
+            scores = native.score(_plain(target), _plain(prediction), None, None, None)
             if scores is not None:
                 return scores
         return self._score_in_python(target, prediction)
@@ -83,7 +89,7 @@ class RougeScorer(scoring.BaseScorer):
         `threads`: how many; by default the environment variable BLOODROUGE_THREADS, else all processors this process
         may use. What needs the Python way is scored one by one.
         """
-        targets, predictions = tuple(map(_plain, targets)), tuple(map(_plain, predictions))
+        targets, predictions = tuple(targets), tuple(predictions)
         if len(targets) != len(predictions):
             raise ValueError("%d targets, but %d predictions" % (len(targets), len(predictions)))
         if type(self).score is RougeScorer.score:
@@ -91,6 +97,8 @@ class RougeScorer(scoring.BaseScorer):
             if native is not None:
                 threads = threads or int(os.environ.get("BLOODROUGE_THREADS") or 0) or len(os.sched_getaffinity(0))
                 scores = native.score_batch(targets, predictions, threads)
+                if scores is None:
+                    scores = native.score_batch(tuple(map(_plain, targets)), tuple(map(_plain, predictions)), threads)
                 if scores is not None:
                     return scores
         return [self.score(t, p) for t, p in zip(targets, predictions)]

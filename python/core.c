@@ -17,6 +17,7 @@ typedef struct {
     Py_ssize_t kinds;
     uint8_t codes[KINDS];
     PyObject *names;  // a tuple, the keys of the answers
+    PyObject *tokenizer, *split;  // what the scorer was made for, besides the names
     PyTypeObject *score;
     allocfunc make;
     PyObject *zero;
@@ -80,37 +81,60 @@ static const uint8_t *bytes(const Text *t) { return (const uint8_t *)t->at; }
 
 // {name: Score(precision, recall, fmeasure)}. A rougeL of a text without words is made of ints, as Google's is.
 static PyObject *answer(Scorer *s, const double *v, int empty) {
-    PyObject *d = PyDict_New();
+    PyObject *d = PyDict_New(), *x[3] = {NULL, NULL, NULL};
     if (!d) return NULL;
-    for (Py_ssize_t i = 0; i < s->kinds; i++) {
+    int ints = 0;
+    for (Py_ssize_t i = 0; i < s->kinds; i++, v += 3) {
+        int these = empty && s->codes[i] >= 10;
         PyObject *score = s->make(s->score, 3);
         if (!score) goto fail;
-        int ints = empty && s->codes[i] >= 10;
         for (int k = 0; k < 3; k++) {
-            PyObject *x = ints ? Py_NewRef(s->zero) : PyFloat_FromDouble(v[3 * i + k]);
-            if (!x || PyTuple_SetItem(score, k, x) < 0) {
+            // a number often is that of the type before, as with rougeL and rougeLsum of single lines
+            if (!x[k] || these != ints || memcmp(v + k, v + k - 3, sizeof(double))) {
+                Py_XDECREF(x[k]);
+                x[k] = these ? Py_NewRef(s->zero) : PyFloat_FromDouble(v[k]);
+            }
+            if (!x[k] || PyTuple_SetItem(score, k, Py_NewRef(x[k])) < 0) {
                 Py_DECREF(score);
                 goto fail;
             }
         }
+        ints = these;
         int bad = PyDict_SetItem(d, PyTuple_GetItem(s->names, i), score);
         Py_DECREF(score);
         if (bad) goto fail;
     }
+    for (int k = 0; k < 3; k++) Py_XDECREF(x[k]);
     return d;
 fail:
+    for (int k = 0; k < 3; k++) Py_XDECREF(x[k]);
     Py_DECREF(d);
     return NULL;
 }
 
-static PyObject *Scorer_score(Scorer *s, PyObject *args) {
-    PyObject *target, *prediction;
-    if (!PyArg_ParseTuple(args, "OO", &target, &prediction)) return NULL;
+// Whether the settings are still those that the scorer was made for. Other objects that mean the same are for the
+// Python path to compare.
+static int same(Scorer *s, PyObject *types, PyObject *tokenizer, PyObject *split) {
+    if (types == Py_None) return 1;  // who asks has compared them
+    if (tokenizer != s->tokenizer || split != s->split) return 0;
+    int list = PyList_CheckExact(types);
+    if (!list && !PyTuple_CheckExact(types)) return 0;
+    if ((list ? PyList_Size(types) : PyTuple_Size(types)) != s->kinds) return 0;
+    for (Py_ssize_t i = 0; i < s->kinds; i++) {
+        if ((list ? PyList_GetItem(types, i) : PyTuple_GetItem(types, i)) != PyTuple_GetItem(s->names, i)) return 0;
+    }
+    return 1;
+}
+
+// score(target, prediction, types, tokenizer, split): None if the settings are others or a text is not a plain str.
+static PyObject *Scorer_score(Scorer *s, PyObject *const *args, Py_ssize_t n) {
+    if (n != 5) return PyErr_Format(PyExc_TypeError, "five arguments, please");
+    if (!same(s, args[2], args[3], args[4])) Py_RETURN_NONE;
     Text t, p;
-    int got = read_text(target, &t);
+    int got = read_text(args[0], &t);
     if (got < 0) return NULL;
     if (got == 0) Py_RETURN_NONE;
-    got = read_text(prediction, &p);
+    got = read_text(args[1], &p);
     if (got <= 0) {
         Py_XDECREF(t.hold);
         if (got < 0) return NULL;
@@ -129,41 +153,84 @@ static PyObject *Scorer_score(Scorer *s, PyObject *args) {
 
 typedef struct {
     const uint8_t *codes;
-    Py_ssize_t kinds, pairs, step;
+    Py_ssize_t kinds, pairs, step, steps;
     int stemmer;
     const Text *texts;  // target, prediction, target, ...
     double *values;
     uint8_t *results;
     atomic_llong next;
     atomic_int failed;
+    // for who waits for a step of pairs to be done
+    atomic_uchar *done;
+    pthread_mutex_t lock;
+    pthread_cond_t news;
 } Batch;
 
-static void work(Batch *b) {
-    uint64_t core = bloodrouge_open(b->stemmer);
-    if (!core) atomic_store(&b->failed, 1);
-    while (!atomic_load_explicit(&b->failed, memory_order_relaxed)) {
-        long long from = atomic_fetch_add(&b->next, b->step);
-        if (from >= b->pairs) break;
-        long long to = from + b->step < b->pairs ? from + b->step : b->pairs;
-        for (long long i = from; i < to; i++) {
-            const Text *t = b->texts + 2 * i;
-            uint32_t r = bloodrouge_score(core, b->codes, b->kinds, bytes(t), t->size, bytes(t + 1), t[1].size, b->values + 3 * b->kinds * i, 3 * b->kinds);
-            if (!r) {
-                atomic_store(&b->failed, 1);
-                core = 0;
-                break;
-            }
-            b->results[i] = r == 2;
-        }
+// Scores the next step of pairs: 0 if there is none left, or the core stopped.
+static int next_step(Batch *b, uint64_t *core) {
+    if (atomic_load(&b->failed)) return 0;
+    long long k = atomic_fetch_add(&b->next, 1);
+    if (k >= b->steps) return 0;
+    if (!*core) *core = bloodrouge_open(b->stemmer);
+    Py_ssize_t from = k * b->step, to = from + b->step < b->pairs ? from + b->step : b->pairs;
+    for (Py_ssize_t i = from; *core && i < to; i++) {
+        const Text *t = b->texts + 2 * i;
+        uint32_t r = bloodrouge_score(*core, b->codes, b->kinds, bytes(t), t->size, bytes(t + 1), t[1].size, b->values + 3 * b->kinds * i, 3 * b->kinds);
+        if (!r) *core = 0;
+        b->results[i] = r == 2;
     }
-    if (core) bloodrouge_close(core);
+    pthread_mutex_lock(&b->lock);
+    if (*core) atomic_store(&b->done[k], 1);
+    else atomic_store(&b->failed, 1);
+    pthread_cond_signal(&b->news);
+    pthread_mutex_unlock(&b->lock);
+    return *core != 0;
 }
 
 static void *helper(void *batch) {
+    uint64_t core = 0;
     bloodrouge_thread_enter();
-    work(batch);
+    while (next_step(batch, &core)) {}
+    if (core) bloodrouge_close(core);
     bloodrouge_thread_leave();
     return NULL;
+}
+
+// Without the GIL: scores along until step k is done. 0 if the core stopped.
+static int wait_for(Batch *b, Py_ssize_t k, uint64_t *core) {
+    while (!atomic_load(&b->done[k]) && next_step(b, core)) {}
+    pthread_mutex_lock(&b->lock);
+    while (!atomic_load(&b->done[k]) && !atomic_load(&b->failed)) pthread_cond_wait(&b->news, &b->lock);
+    pthread_mutex_unlock(&b->lock);
+    return !atomic_load(&b->failed);
+}
+
+// Makes the answers of the steps in turn, while other threads score the later ones.
+static PyObject *gather(Scorer *s, Batch *b) {
+    PyObject *out = PyList_New(b->pairs);
+    uint64_t core = 0;
+    for (Py_ssize_t k = 0; out && k < b->steps; k++) {
+        if (!atomic_load(&b->done[k])) {
+            int fine;
+            Py_BEGIN_ALLOW_THREADS
+            fine = wait_for(b, k, &core);
+            Py_END_ALLOW_THREADS
+            if (!fine) {
+                PyErr_SetString(PyExc_RuntimeError, "bloodrouge: the core stopped in a batch; please report this");
+                Py_CLEAR(out);
+                break;
+            }
+        }
+        // no cycle can come to be here, so looking for some amid so many new objects would be in vain
+        int collecting = PyGC_Disable();
+        for (Py_ssize_t i = k * b->step; out && i < b->pairs && i < (k + 1) * b->step; i++) {
+            PyObject *d = answer(s, b->values + 3 * b->kinds * i, b->results[i]);
+            if (!d || PyList_SetItem(out, i, d) < 0) Py_CLEAR(out);
+        }
+        if (collecting) PyGC_Enable();
+    }
+    if (core) bloodrouge_close(core);
+    return out;
 }
 
 // score_batch(targets, predictions, threads): two tuples of the same length. None if a text is not a plain str.
@@ -173,11 +240,20 @@ static PyObject *Scorer_score_batch(Scorer *s, PyObject *args) {
     if (!PyArg_ParseTuple(args, "O!O!n", &PyTuple_Type, &targets, &PyTuple_Type, &predictions, &threads)) return NULL;
     Py_ssize_t n = PyTuple_Size(targets), got = 0;
     if (PyTuple_Size(predictions) != n) return PyErr_Format(PyExc_ValueError, "two tuples of one length");
+    // a thread is worth starting for some dozens of pairs
+    if (threads > n / 16 + 1) threads = n / 16 + 1;
+    if (threads < 1) threads = 1;
+    Batch b = {.codes = s->codes, .kinds = s->kinds, .pairs = n, .stemmer = s->stemmer, .lock = PTHREAD_MUTEX_INITIALIZER, .news = PTHREAD_COND_INITIALIZER};
+    b.step = n / (threads * 16) + 1;
+    if (b.step > 64) b.step = 64;
+    b.steps = (n + b.step - 1) / b.step;
     Text *texts = calloc(2 * n + 1, sizeof(Text));
-    double *values = malloc((3 * s->kinds * n + 1) * sizeof(double));
-    uint8_t *results = calloc(n + 1, 1);
-    pthread_t *ids = NULL;
-    if (!texts || !values || !results) {
+    b.texts = texts;
+    b.values = malloc((3 * s->kinds * n + 1) * sizeof(double));
+    b.results = calloc(n + 1, 1);
+    b.done = calloc(b.steps + 1, 1);
+    pthread_t *ids = calloc(threads, sizeof(pthread_t));
+    if (!texts || !b.values || !b.results || !b.done || !ids) {
         PyErr_NoMemory();
         goto done;
     }
@@ -186,39 +262,21 @@ static PyObject *Scorer_score_batch(Scorer *s, PyObject *args) {
         if (r == 0) out = Py_NewRef(Py_None);
         if (r <= 0) goto done;
     }
-    // a thread is worth starting for some dozens of pairs
-    if (threads > n / 16 + 1) threads = n / 16 + 1;
-    if (threads < 1) threads = 1;
-    Batch b = {.codes = s->codes, .kinds = s->kinds, .pairs = n, .stemmer = s->stemmer, .texts = texts, .values = values, .results = results};
-    b.step = n / (threads * 16) + 1;
-    if (b.step > 64) b.step = 64;
-    ids = calloc(threads, sizeof(pthread_t));
-    if (!ids) {
-        PyErr_NoMemory();
-        goto done;
-    }
     entered();
-    Py_BEGIN_ALLOW_THREADS
     Py_ssize_t started = 1;
     while (started < threads && pthread_create(&ids[started], NULL, helper, &b) == 0) started++;
-    // with a scorer of its own, for another Python thread may be using this one
-    work(&b);
+    // this thread scores too, with a scorer of its own, for another Python thread may be using this one
+    out = gather(s, &b);
+    if (!out) atomic_store(&b.failed, 1);
+    Py_BEGIN_ALLOW_THREADS
     for (Py_ssize_t i = 1; i < started; i++) pthread_join(ids[i], NULL);
     Py_END_ALLOW_THREADS
-    if (atomic_load(&b.failed)) {
-        PyErr_SetString(PyExc_RuntimeError, "bloodrouge: the core stopped in a batch; please report this");
-        goto done;
-    }
-    out = PyList_New(n);
-    for (Py_ssize_t i = 0; out && i < n; i++) {
-        PyObject *d = answer(s, values + 3 * s->kinds * i, results[i]);
-        if (!d || PyList_SetItem(out, i, d) < 0) Py_CLEAR(out);
-    }
 done:
     if (texts) for (Py_ssize_t i = 0; i < got; i++) Py_XDECREF(texts[i].hold);
     free(texts);
-    free(values);
-    free(results);
+    free(b.values);
+    free(b.results);
+    free((void *)b.done);
     free(ids);
     return out;
 }
@@ -256,11 +314,11 @@ static PyObject *Scorer_words(Scorer *s, PyObject *text) {
 
 static PyObject *Scorer_new(PyTypeObject *type, PyObject *args, PyObject *kw) {
     (void)kw;
-    PyObject *names, *score;
+    PyObject *names, *score, *tokenizer = Py_None, *split = Py_None;
     const char *codes;
     Py_ssize_t kinds;
     int stemmer;
-    if (!PyArg_ParseTuple(args, "O!y#pO!", &PyTuple_Type, &names, &codes, &kinds, &stemmer, &PyType_Type, &score)) return NULL;
+    if (!PyArg_ParseTuple(args, "O!y#pO!|OO", &PyTuple_Type, &names, &codes, &kinds, &stemmer, &PyType_Type, &score, &tokenizer, &split)) return NULL;
     Scorer *s = NULL;
     if (kinds > KINDS || kinds != PyTuple_Size(names) || !PyType_IsSubtype((PyTypeObject *)score, &PyTuple_Type)) PyErr_SetString(PyExc_ValueError, "names, codes and a kind of tuple");
     else s = (Scorer *)((allocfunc)PyType_GetSlot(type, Py_tp_alloc))(type, 0);
@@ -269,6 +327,8 @@ static PyObject *Scorer_new(PyTypeObject *type, PyObject *args, PyObject *kw) {
         s->kinds = kinds;
         s->stemmer = stemmer;
         s->names = Py_NewRef(names);
+        s->tokenizer = Py_NewRef(tokenizer);
+        s->split = Py_NewRef(split);
         s->score = (PyTypeObject *)Py_NewRef(score);
         s->make = (allocfunc)PyType_GetSlot(s->score, Py_tp_alloc);
         s->zero = PyLong_FromLong(0);
@@ -280,6 +340,8 @@ static void Scorer_dealloc(Scorer *s) {
     PyTypeObject *type = Py_TYPE(s);
     if (s->core) bloodrouge_close(s->core);
     Py_XDECREF(s->names);
+    Py_XDECREF(s->tokenizer);
+    Py_XDECREF(s->split);
     Py_XDECREF(s->score);
     Py_XDECREF(s->zero);
     ((freefunc)PyType_GetSlot(type, Py_tp_free))(s);
@@ -303,7 +365,7 @@ static PyObject *resample(PyObject *module, PyObject *args) {
 }
 
 static PyMethodDef scorer_methods[] = {
-    {"score", (PyCFunction)Scorer_score, METH_VARARGS, NULL},
+    {"score", (PyCFunction)(void (*)(void))Scorer_score, METH_FASTCALL, NULL},
     {"score_batch", (PyCFunction)Scorer_score_batch, METH_VARARGS, NULL},
     {"score_ids", (PyCFunction)Scorer_score_ids, METH_VARARGS, NULL},
     {"words", (PyCFunction)Scorer_words, METH_O, NULL},

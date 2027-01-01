@@ -27,7 +27,7 @@ LIBC = {
 }
 LIBS = {
     "libc.so.6": LIBC,
-    "libpthread.so.0": {"GLIBC_2.2.5": "pthread_create pthread_join pthread_key_create pthread_setspecific"},
+    "libpthread.so.0": {"GLIBC_2.3.2": "pthread_cond_signal pthread_cond_wait", "GLIBC_2.2.5": "pthread_create pthread_join pthread_key_create pthread_mutex_lock pthread_mutex_unlock pthread_setspecific"},
     "libdl.so.2": {"GLIBC_2.2.5": "dlerror dlsym"},
 }
 
