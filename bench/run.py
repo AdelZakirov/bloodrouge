@@ -16,9 +16,13 @@ ALL = "rouge1,rouge2,rougeL,rougeLsum"
 def commands(program):
     """Each build of a program: a label and the command line before the files."""
     if program in ("rougers", "rust-direct"):
-        builds = ["base", "v3", "v3mi"] + (["v3mifx"] if program == "rust-direct" else [])
+        builds = ["base", "v3", "v3mi", "v3mifat"] + (["v3mifx"] if program == "rust-direct" else [])
         return [(b, [f"/work/bin/rivals-{b}", program.removeprefix("rust-")]) for b in builds]
-    return [("v3", ["/work/bin/native", program])]
+    builds = [("v3", ["/work/bin/native", program])]
+    if program == "direct":
+        # the same choice of an allocator as the Rust programs have
+        builds.append(("v3mi", ["env", "LD_PRELOAD=/work/bin/mimalloc-v3.so", "/work/bin/native", program]))
+    return builds
 
 
 def load():

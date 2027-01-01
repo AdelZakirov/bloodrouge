@@ -16,9 +16,9 @@ Written on 2027-01-01, before the first comparison. Later changes are listed at 
 Every optimisation is a variant of its own, so that a table can tell what the language gives and what the algorithm
 gives.
 
-Rust programs are built with the release profile rougers ships (thin LTO, one codegen unit), three times: for any
-x86-64 (as on PyPI), for x86-64-v3 (what Blood builds for by default), and for x86-64-v3 with mimalloc instead of
-glibc's allocator. **The fastest of the three, in each cell, is the rival.**
+Rust programs are built with the release profile rougers ships (thin LTO, one codegen unit), several times: for any
+x86-64 (as on PyPI), for x86-64-v3 (what Blood builds for by default), for x86-64-v3 with mimalloc instead of
+glibc's allocator, and others listed below. **The fastest of them, in each cell, is the rival.**
 
 ## Data
 
@@ -84,3 +84,14 @@ Python 3.12, one thread: the same pairs, `score` in a loop, building the diction
   - Python: the objects of a batch are made while other threads still score, and with the garbage collector paused; one call
     into C for `score`.
   All tables were measured anew, rivals included.
+- 2027-01-01, written before the third run: the owner asked why the direct port still lost to Rust on PubMed's rougeLsum, and to
+  win there too. Every change below was tried in both languages, and each direct port has the form that was fastest in it:
+  - in both: the table of common subsequences is one piece of memory instead of a list of rows, as full as before and filled
+    cell by cell; hash maps and sets are made as large as they will be;
+  - in Blood only: where the letters of a word are (in the `str` itself or elsewhere) is found out once a word instead of at each
+    comparison. Rust's `String` has no such question, and got 2 to 5% slower with the same lists of slices, so it keeps the strings;
+  - in Blood only: a row is worked out in a buffer of its own and then appended; in Rust the row is written in place, which is
+    faster there; in Rust only: the way back keeps the start of its row, which gained nothing in Blood.
+  - Builds: the direct port in Blood may use mimalloc too, as the Rust programs may; both Rust programs get one build more, with
+    full LTO and without unwinding. As before the fastest build counts.
+  - `score_batch`: helper threads are started as they are needed, for on short texts 24 threads were slower than 8.

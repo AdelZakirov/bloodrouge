@@ -24,6 +24,7 @@ LIBC = {
     "GLIBC_2.3.2": "__register_atfork",
     "GLIBC_2.14": "memcpy",
     "GLIBC_2.16": "getauxval",
+    "GLIBC_2.17": "clock_gettime",
 }
 LIBS = {
     "libc.so.6": LIBC,

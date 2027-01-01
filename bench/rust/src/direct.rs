@@ -75,19 +75,19 @@ fn score_ngrams(target: &HashMap<Vec<String>, u64>, prediction: &HashMap<Vec<Str
     of(hits, target.values().sum::<u64>().max(1), prediction.values().sum::<u64>().max(1))
 }
 
-fn lcs_table(a: &[String], b: &[String]) -> Vec<Vec<u64>> {
-    let mut t = Vec::with_capacity(a.len() + 1);
-    t.push(vec![0u64; b.len() + 1]);
-    for w in a {
-        let mut row = Vec::with_capacity(b.len() + 1);
-        row.push(0);
-        let above: &Vec<u64> = &t[t.len() - 1];
-        let mut left = 0;
-        for j in 1..=b.len() {
-            left = if *w == b[j - 1] { above[j - 1] + 1 } else { above[j].max(left) };
-            row.push(left)
+fn lcs_table(a: &[String], b: &[String]) -> Vec<u64> {
+    let width = b.len() + 1;
+    let mut t = vec![0; (a.len() + 1) * width];
+    for (i, w) in a.iter().enumerate() {
+        let (done, rest) = t.split_at_mut((i + 1) * width);
+        let above = &done[i * width + 1..][..b.len()];
+        let here = &mut rest[1..width];
+        let (mut corner, mut left) = (0, 0);
+        for j in 0..b.len() {
+            left = if *w == b[j] { corner + 1 } else { above[j].max(left) };
+            corner = above[j];
+            here[j] = left
         }
-        t.push(row)
     }
     t
 }
@@ -95,21 +95,25 @@ fn lcs_table(a: &[String], b: &[String]) -> Vec<Vec<u64>> {
 fn score_lcs(target: &[String], prediction: &[String]) -> Score {
     if target.is_empty() || prediction.is_empty() { return [0.0; 3] }
     let t = lcs_table(target, prediction);
-    of(t[target.len()][prediction.len()], target.len() as u64, prediction.len() as u64)
+    of(t[t.len() - 1], target.len() as u64, prediction.len() as u64)
 }
 
 fn lcs_ind(a: &[String], b: &[String]) -> Vec<usize> {
     let t = lcs_table(a, b);
+    let width = b.len() + 1;
+    let mut row = a.len() * width;
     let (mut i, mut j, mut out) = (a.len(), b.len(), vec![]);
     while i > 0 && j > 0 {
         if a[i - 1] == b[j - 1] {
             out.push(i - 1);
             i -= 1;
-            j -= 1
-        } else if t[i][j - 1] > t[i - 1][j] {
+            j -= 1;
+            row -= width
+        } else if t[row + j - 1] > t[row - width + j] {
             j -= 1
         } else {
-            i -= 1
+            i -= 1;
+            row -= width
         }
     }
     out.reverse();
@@ -117,15 +121,15 @@ fn lcs_ind(a: &[String], b: &[String]) -> Vec<usize> {
 }
 
 fn union_lcs(r: &[String], sentences: &[Vec<String>]) -> Vec<usize> {
-    let mut all: HashSet<usize> = HashSet::default();
+    let mut all: HashSet<usize> = HashSet::with_capacity_and_hasher(r.len(), Default::default());
     for c in sentences { all.extend(lcs_ind(r, c)) }
     let mut out: Vec<usize> = all.into_iter().collect();
     out.sort();
     out
 }
 
-fn counts(sentences: &[Vec<String>]) -> HashMap<String, u64> {
-    let mut m: HashMap<String, u64> = HashMap::default();
+fn counts(sentences: &[Vec<String>], words: usize) -> HashMap<String, u64> {
+    let mut m: HashMap<String, u64> = HashMap::with_capacity_and_hasher(words, Default::default());
     for t in sentences.iter().flatten() {
         if let Some(c) = m.get_mut(t) { *c += 1 } else { m.insert(t.clone(), 1); }
     }
@@ -135,7 +139,7 @@ fn counts(sentences: &[Vec<String>]) -> HashMap<String, u64> {
 fn summary_level_lcs(target: &[Vec<String>], prediction: &[Vec<String>]) -> Score {
     let (m, n) = (target.iter().map(Vec::len).sum::<usize>(), prediction.iter().map(Vec::len).sum::<usize>());
     if m == 0 || n == 0 { return [0.0; 3] }
-    let (mut left_target, mut left_prediction) = (counts(target), counts(prediction));
+    let (mut left_target, mut left_prediction) = (counts(target, m), counts(prediction, n));
     let mut hits = 0;
     for r in target {
         for i in union_lcs(r, prediction) {

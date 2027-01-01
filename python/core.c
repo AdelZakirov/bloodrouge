@@ -160,6 +160,9 @@ typedef struct {
     uint8_t *results;
     atomic_llong next;
     atomic_int failed;
+    // the helpers, from 1 on; 0 is the thread that makes the answers
+    pthread_t *ids;
+    Py_ssize_t threads, started;
     // for who waits for a step of pairs to be done
     atomic_uchar *done;
     pthread_mutex_t lock;
@@ -205,13 +208,29 @@ static int wait_for(Batch *b, Py_ssize_t k, uint64_t *core) {
     return !atomic_load(&b->failed);
 }
 
-// Makes the answers of the steps in turn, while other threads score the later ones.
+// Starts so many more helpers, if as many are allowed and the system gives them.
+static void more_helpers(Batch *b, double n) {
+    while (n-- > 0 && b->started < b->threads && pthread_create(&b->ids[b->started], NULL, helper, b) == 0) b->started++;
+}
+
+static double seconds(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec + t.tv_nsec * 1e-9;
+}
+
+// Makes the answers of the steps in turn, while other threads score the later ones. Only one thread can make answers, and
+// it has a core of its own only if there are no more helpers than it takes to keep it busy. So helpers are started as
+// they are needed: some after the first step, which shows how long scoring takes and how long the answers, and some more
+// whenever there is nothing to do but to wait for them.
 static PyObject *gather(Scorer *s, Batch *b) {
     PyObject *out = PyList_New(b->pairs);
-    uint64_t core = 0;
+    uint64_t core = bloodrouge_open(b->stemmer);
+    double start = seconds(), scored = start;
     for (Py_ssize_t k = 0; out && k < b->steps; k++) {
         if (!atomic_load(&b->done[k])) {
             int fine;
+            if (k) more_helpers(b, 1);
             Py_BEGIN_ALLOW_THREADS
             fine = wait_for(b, k, &core);
             Py_END_ALLOW_THREADS
@@ -221,6 +240,7 @@ static PyObject *gather(Scorer *s, Batch *b) {
                 break;
             }
         }
+        if (!k) scored = seconds();
         // no cycle can come to be here, so looking for some amid so many new objects would be in vain
         int collecting = PyGC_Disable();
         for (Py_ssize_t i = k * b->step; out && i < b->pairs && i < (k + 1) * b->step; i++) {
@@ -228,6 +248,7 @@ static PyObject *gather(Scorer *s, Batch *b) {
             if (!d || PyList_SetItem(out, i, d) < 0) Py_CLEAR(out);
         }
         if (collecting) PyGC_Enable();
+        if (!k) more_helpers(b, 1 + ((scored - start) / (seconds() - scored + 1e-9)) / 2);
     }
     if (core) bloodrouge_close(core);
     return out;
@@ -263,13 +284,14 @@ static PyObject *Scorer_score_batch(Scorer *s, PyObject *args) {
         if (r <= 0) goto done;
     }
     entered();
-    Py_ssize_t started = 1;
-    while (started < threads && pthread_create(&ids[started], NULL, helper, &b) == 0) started++;
+    b.ids = ids;
+    b.threads = threads;
+    b.started = 1;
     // this thread scores too, with a scorer of its own, for another Python thread may be using this one
     out = gather(s, &b);
     if (!out) atomic_store(&b.failed, 1);
     Py_BEGIN_ALLOW_THREADS
-    for (Py_ssize_t i = 1; i < started; i++) pthread_join(ids[i], NULL);
+    for (Py_ssize_t i = 1; i < b.started; i++) pthread_join(ids[i], NULL);
     Py_END_ALLOW_THREADS
 done:
     if (texts) for (Py_ssize_t i = 0; i < got; i++) Py_XDECREF(texts[i].hold);

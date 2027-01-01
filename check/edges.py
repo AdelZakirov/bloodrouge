@@ -105,7 +105,7 @@ def cases():
 
     for n in (0, 1, 2, 47, 1000, 3001):
         many = [" ".join(LOG.split()[: i % 7]) + "\n" * (i % 3) + FOX * (i % 5) for i in range(n)]
-        for threads in (1, 2, 7):
+        for threads in (1, 2, 7, 24):
             yield f"a batch of {n} on {threads}", lambda p, m=many, k=threads: batch(p, m, m[::-1], threads=k)
     yield "a batch from generators", lambda p: batch(p, [FOX, LOG, ""], (x for x in [LOG, FOX, LOG])) if p.scorer is not rouge_score.rouge_scorer else batch(p, [FOX, LOG, ""], [LOG, FOX, LOG])
     yield "a batch with derived strs", lambda p: batch(p, [np.str_(FOX), LOG], [LOG, Shouting(FOX)])
