@@ -1,0 +1,802 @@
+{
+ "started": "2027-01-01 13:23",
+ "turns": 5,
+ "loads": [
+  1.11,
+  1.99
+ ],
+ "rows": [
+  {
+   "set": "real/cnn",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "direct",
+   "build": "v3",
+   "ns": 47327,
+   "range": [
+    47272,
+    47460
+   ]
+  },
+  {
+   "set": "real/cnn",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rust-direct",
+   "build": "base",
+   "ns": 100785,
+   "range": [
+    100619,
+    101114
+   ]
+  },
+  {
+   "set": "real/cnn",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rust-direct",
+   "build": "v3",
+   "ns": 99988,
+   "range": [
+    99816,
+    100921
+   ]
+  },
+  {
+   "set": "real/cnn",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rust-direct",
+   "build": "v3mi",
+   "ns": 70393,
+   "range": [
+    70323,
+    70475
+   ]
+  },
+  {
+   "set": "real/cnn",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rust-direct",
+   "build": "v3mifx",
+   "ns": 54184,
+   "range": [
+    54145,
+    54381
+   ]
+  },
+  {
+   "set": "real/cnn",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rougers",
+   "build": "base",
+   "ns": 13320,
+   "range": [
+    13306,
+    13347
+   ]
+  },
+  {
+   "set": "real/cnn",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rougers",
+   "build": "v3",
+   "ns": 13329,
+   "range": [
+    13309,
+    13403
+   ]
+  },
+  {
+   "set": "real/cnn",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rougers",
+   "build": "v3mi",
+   "ns": 12585,
+   "range": [
+    12537,
+    12676
+   ]
+  },
+  {
+   "set": "real/cnn",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "bits",
+   "build": "v3",
+   "ns": 21953,
+   "range": [
+    21856,
+    22012
+   ]
+  },
+  {
+   "set": "real/cnn",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "cold",
+   "build": "v3",
+   "ns": 2684,
+   "range": [
+    2682,
+    2699
+   ]
+  },
+  {
+   "set": "real/cnn",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "fast",
+   "build": "v3",
+   "ns": 2689,
+   "range": [
+    2684,
+    2703
+   ]
+  },
+  {
+   "set": "real/cnn",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "direct",
+   "build": "v3",
+   "ns": 68404,
+   "range": [
+    68378,
+    68468
+   ]
+  },
+  {
+   "set": "real/cnn",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rust-direct",
+   "build": "base",
+   "ns": 123896,
+   "range": [
+    123401,
+    124558
+   ]
+  },
+  {
+   "set": "real/cnn",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rust-direct",
+   "build": "v3",
+   "ns": 121282,
+   "range": [
+    121015,
+    121670
+   ]
+  },
+  {
+   "set": "real/cnn",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rust-direct",
+   "build": "v3mi",
+   "ns": 90968,
+   "range": [
+    90622,
+    91612
+   ]
+  },
+  {
+   "set": "real/cnn",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rust-direct",
+   "build": "v3mifx",
+   "ns": 76208,
+   "range": [
+    76170,
+    76430
+   ]
+  },
+  {
+   "set": "real/cnn",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rougers",
+   "build": "base",
+   "ns": 29105,
+   "range": [
+    29037,
+    29159
+   ]
+  },
+  {
+   "set": "real/cnn",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rougers",
+   "build": "v3",
+   "ns": 27731,
+   "range": [
+    27573,
+    27755
+   ]
+  },
+  {
+   "set": "real/cnn",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rougers",
+   "build": "v3mi",
+   "ns": 27722,
+   "range": [
+    27647,
+    27786
+   ]
+  },
+  {
+   "set": "real/cnn",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "bits",
+   "build": "v3",
+   "ns": 41068,
+   "range": [
+    40916,
+    41956
+   ]
+  },
+  {
+   "set": "real/cnn",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "cold",
+   "build": "v3",
+   "ns": 5588,
+   "range": [
+    5564,
+    5603
+   ]
+  },
+  {
+   "set": "real/cnn",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "fast",
+   "build": "v3",
+   "ns": 3718,
+   "range": [
+    3713,
+    3720
+   ]
+  },
+  {
+   "set": "real/xsum",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "direct",
+   "build": "v3",
+   "ns": 10146,
+   "range": [
+    10140,
+    10164
+   ]
+  },
+  {
+   "set": "real/xsum",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rust-direct",
+   "build": "base",
+   "ns": 25334,
+   "range": [
+    25187,
+    26139
+   ]
+  },
+  {
+   "set": "real/xsum",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rust-direct",
+   "build": "v3",
+   "ns": 25550,
+   "range": [
+    25068,
+    26351
+   ]
+  },
+  {
+   "set": "real/xsum",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rust-direct",
+   "build": "v3mi",
+   "ns": 18345,
+   "range": [
+    18311,
+    18602
+   ]
+  },
+  {
+   "set": "real/xsum",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rust-direct",
+   "build": "v3mifx",
+   "ns": 13064,
+   "range": [
+    13048,
+    13095
+   ]
+  },
+  {
+   "set": "real/xsum",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rougers",
+   "build": "base",
+   "ns": 2718,
+   "range": [
+    2711,
+    2721
+   ]
+  },
+  {
+   "set": "real/xsum",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rougers",
+   "build": "v3",
+   "ns": 2696,
+   "range": [
+    2690,
+    2702
+   ]
+  },
+  {
+   "set": "real/xsum",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rougers",
+   "build": "v3mi",
+   "ns": 2502,
+   "range": [
+    2497,
+    2508
+   ]
+  },
+  {
+   "set": "real/xsum",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "bits",
+   "build": "v3",
+   "ns": 7755,
+   "range": [
+    7726,
+    7794
+   ]
+  },
+  {
+   "set": "real/xsum",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "cold",
+   "build": "v3",
+   "ns": 534,
+   "range": [
+    533,
+    545
+   ]
+  },
+  {
+   "set": "real/xsum",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "fast",
+   "build": "v3",
+   "ns": 535,
+   "range": [
+    533,
+    536
+   ]
+  },
+  {
+   "set": "real/xsum",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "direct",
+   "build": "v3",
+   "ns": 16457,
+   "range": [
+    16435,
+    16485
+   ]
+  },
+  {
+   "set": "real/xsum",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rust-direct",
+   "build": "base",
+   "ns": 32689,
+   "range": [
+    32570,
+    33427
+   ]
+  },
+  {
+   "set": "real/xsum",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rust-direct",
+   "build": "v3",
+   "ns": 32794,
+   "range": [
+    31832,
+    33811
+   ]
+  },
+  {
+   "set": "real/xsum",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rust-direct",
+   "build": "v3mi",
+   "ns": 24887,
+   "range": [
+    24833,
+    25083
+   ]
+  },
+  {
+   "set": "real/xsum",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rust-direct",
+   "build": "v3mifx",
+   "ns": 20105,
+   "range": [
+    20061,
+    20165
+   ]
+  },
+  {
+   "set": "real/xsum",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rougers",
+   "build": "base",
+   "ns": 7942,
+   "range": [
+    7913,
+    8020
+   ]
+  },
+  {
+   "set": "real/xsum",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rougers",
+   "build": "v3",
+   "ns": 7270,
+   "range": [
+    7243,
+    7381
+   ]
+  },
+  {
+   "set": "real/xsum",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rougers",
+   "build": "v3mi",
+   "ns": 7389,
+   "range": [
+    7383,
+    7410
+   ]
+  },
+  {
+   "set": "real/xsum",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "bits",
+   "build": "v3",
+   "ns": 13725,
+   "range": [
+    13706,
+    13739
+   ]
+  },
+  {
+   "set": "real/xsum",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "cold",
+   "build": "v3",
+   "ns": 1506,
+   "range": [
+    1504,
+    1514
+   ]
+  },
+  {
+   "set": "real/xsum",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "fast",
+   "build": "v3",
+   "ns": 914,
+   "range": [
+    905,
+    927
+   ]
+  },
+  {
+   "set": "real/pubmed",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "direct",
+   "build": "v3",
+   "ns": 194231,
+   "range": [
+    193955,
+    194692
+   ]
+  },
+  {
+   "set": "real/pubmed",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rust-direct",
+   "build": "base",
+   "ns": 313620,
+   "range": [
+    312920,
+    315489
+   ]
+  },
+  {
+   "set": "real/pubmed",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rust-direct",
+   "build": "v3",
+   "ns": 313599,
+   "range": [
+    312454,
+    313828
+   ]
+  },
+  {
+   "set": "real/pubmed",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rust-direct",
+   "build": "v3mi",
+   "ns": 233588,
+   "range": [
+    233113,
+    234518
+   ]
+  },
+  {
+   "set": "real/pubmed",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rust-direct",
+   "build": "v3mifx",
+   "ns": 194100,
+   "range": [
+    193836,
+    194452
+   ]
+  },
+  {
+   "set": "real/pubmed",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rougers",
+   "build": "base",
+   "ns": 53222,
+   "range": [
+    53161,
+    53358
+   ]
+  },
+  {
+   "set": "real/pubmed",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rougers",
+   "build": "v3",
+   "ns": 53847,
+   "range": [
+    53836,
+    54200
+   ]
+  },
+  {
+   "set": "real/pubmed",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rougers",
+   "build": "v3mi",
+   "ns": 51644,
+   "range": [
+    51571,
+    51922
+   ]
+  },
+  {
+   "set": "real/pubmed",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "bits",
+   "build": "v3",
+   "ns": 54133,
+   "range": [
+    54088,
+    54201
+   ]
+  },
+  {
+   "set": "real/pubmed",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "cold",
+   "build": "v3",
+   "ns": 8469,
+   "range": [
+    8450,
+    8491
+   ]
+  },
+  {
+   "set": "real/pubmed",
+   "stem": "no",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "fast",
+   "build": "v3",
+   "ns": 8500,
+   "range": [
+    8452,
+    8746
+   ]
+  },
+  {
+   "set": "real/pubmed",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "direct",
+   "build": "v3",
+   "ns": 252820,
+   "range": [
+    252735,
+    253511
+   ]
+  },
+  {
+   "set": "real/pubmed",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rust-direct",
+   "build": "base",
+   "ns": 374218,
+   "range": [
+    373597,
+    375788
+   ]
+  },
+  {
+   "set": "real/pubmed",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rust-direct",
+   "build": "v3",
+   "ns": 370798,
+   "range": [
+    369685,
+    371703
+   ]
+  },
+  {
+   "set": "real/pubmed",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rust-direct",
+   "build": "v3mi",
+   "ns": 287362,
+   "range": [
+    287162,
+    288503
+   ]
+  },
+  {
+   "set": "real/pubmed",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rust-direct",
+   "build": "v3mifx",
+   "ns": 253208,
+   "range": [
+    253006,
+    253418
+   ]
+  },
+  {
+   "set": "real/pubmed",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rougers",
+   "build": "base",
+   "ns": 93514,
+   "range": [
+    93476,
+    94416
+   ]
+  },
+  {
+   "set": "real/pubmed",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rougers",
+   "build": "v3",
+   "ns": 90832,
+   "range": [
+    90792,
+    91472
+   ]
+  },
+  {
+   "set": "real/pubmed",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "rougers",
+   "build": "v3mi",
+   "ns": 91631,
+   "range": [
+    91464,
+    91799
+   ]
+  },
+  {
+   "set": "real/pubmed",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "bits",
+   "build": "v3",
+   "ns": 104710,
+   "range": [
+    104263,
+    105135
+   ]
+  },
+  {
+   "set": "real/pubmed",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "cold",
+   "build": "v3",
+   "ns": 15701,
+   "range": [
+    15606,
+    15761
+   ]
+  },
+  {
+   "set": "real/pubmed",
+   "stem": "yes",
+   "types": "rouge1,rouge2,rougeL,rougeLsum",
+   "program": "fast",
+   "build": "v3",
+   "ns": 10964,
+   "range": [
+    10943,
+    10982
+   ]
+  }
+ ]
+}

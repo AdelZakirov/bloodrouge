@@ -14,7 +14,24 @@ scores["rouge1"].fmeasure
 New beside what `rouge-score` has: `scorer.score_batch(targets, predictions, threads=None)`, the same as `score` in a
 loop, on several threads.
 
-<!-- numbers -->
+## Numbers
+
+Microseconds a pair through Python, `score` in a loop on one thread of an i7-13700, for rouge1, rouge2, rougeL and rougeLsum
+together. The texts are 2,000 real pairs from each test set; `rouge-score-rs` is the Python package of the Rust crate
+`rougers`, the fastest we know of. With stemming in brackets.
+
+| | rouge-score | rapidrouge | rouge-score-rs | bloodrouge | against rouge-score-rs |
+|---|---|---|---|---|---|
+| XSum | 155 (482) | 31.8 (44.9) | 3.80 (8.24) | **1.19 (1.60)** | 3.2× (5.1×) |
+| CNN/DailyMail | 770 (1673) | 111 (142) | 14.7 (28.7) | **3.54 (4.53)** | 4.1× (6.3×) |
+| PubMed | 4780 (7302) | 253 (330) | 54.5 (90.1) | **9.39 (11.98)** | 5.8× (7.5×) |
+
+- For one type alone without stemming the gain is smaller, natively 2.3 to 4 times for rouge1, rouge2 and rougeL.
+- So it is on many threads, where one thread makes the Python objects of the answer: 1.7 to 6 times with 24.
+- `BootstrapAggregator` takes 31 ms where the others take 180 (2,000 scores of four types).
+- rougeLsum of two texts of 20,000 words without a line break: 2 MB of memory instead of 1.5 GB. Such texts are rare.
+
+All tables are in [docs/RESULTS.md](docs/RESULTS.md), the rules of measuring in [docs/MEASURING.md](docs/MEASURING.md).
 
 ## What is the same
 
@@ -57,4 +74,4 @@ port stands beside each later step, and beside the same direct port in Rust.
 ## Licence
 
 Apache-2.0. Parts are ports of `rouge-score` and of NLTK's Porter stemmer, both Apache-2.0; see [NOTICE](NOTICE). Wheels
-contain the runtime of Blood (MIT).
+contain the runtime of Blood (MIT) and with it data of Unicode (Unicode License V3).

@@ -22,7 +22,7 @@ glibc's allocator. **The fastest of the three, in each cell, is the rival.**
 
 ## Data
 
-Until the owner agrees to download the three real test sets that rougers used, the texts are made up
+Before the three real test sets that rougers used were downloaded (see the changes below), the texts were made up
 (`bench/synth.py`, fixed seed): words drawn by their frequency in the manual pages of the machine, with capitals and punctuation,
 2,000 pairs a set, in the lengths of rougers' `BENCHMARKS.md`:
 
