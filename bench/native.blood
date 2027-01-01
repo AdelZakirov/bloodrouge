@@ -50,14 +50,15 @@ fn option(a: Vec<str>, name: str) -> Option<str> {
 
 fn measure(name: str, texts: Vec<[u8]>, rounds: u64, out: Option<str>, score: ([u8], [u8]) -> Vec<bloodrouge.Score>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let pairs = texts.len() / 2
+    let warm = std.perf.now_ns()
+    let one = pass(texts, score)
+    while std.perf.now_ns() - warm < 500000000 { one = pass(texts, score) }
+    let passes = 50000000 / one + 1
     let totals: Vec<u64> = []
-    for r in 0..=rounds {
-        let t0 = std.perf.now_ns()
-        for i in 0..pairs {
-            let s = score(texts[2 * i], texts[2 * i + 1])
-            let _ = s.len().black_box()
-        }
-        if r > 0 { totals.push(std.perf.now_ns() - t0) }
+    for _ in 0..rounds {
+        let sum: u64 = 0
+        for _ in 0..passes { sum += pass(texts, score) }
+        totals.push(sum / passes)
     }
     totals.sort()
     if out is .Some(path) {
@@ -72,4 +73,13 @@ fn measure(name: str, texts: Vec<[u8]>, rounds: u64, out: Option<str>, score: ([
         std.sys.Fs.write(path, b.into_vec())?
     }
     std.sys.Stdio.write_out("{\"engine\":\"$name\",\"pairs\":$pairs,\"ns_per_pair\":${totals[rounds / 2] / pairs},\"best_ns_per_pair\":${totals[0] / pairs}}\n")?
+}
+
+fn pass(texts: Vec<[u8]>, score: ([u8], [u8]) -> Vec<bloodrouge.Score>) -> u64 {
+    let t0 = std.perf.now_ns()
+    for i in 0..texts.len() / 2 {
+        let s = score(texts[2 * i], texts[2 * i + 1])
+        let _ = s.len().black_box()
+    }
+    std.perf.now_ns() - t0
 }

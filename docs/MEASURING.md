@@ -63,3 +63,7 @@ Python 3.12, one thread: the same pairs, `score` in a loop, building the diction
   the comparison of the two languages is not one of two hash functions.
 - 2027-01-01, before any run that counts: BloodROUGE is measured twice. `fast` is what the package does; `cold` does not
   remember stems from one pair to the next, as rougers does not either. Without stemming the two are the same.
+- 2027-01-01, the first run was thrown away after one row: the clock of a resting core needs some tens of milliseconds to
+  rise, and the fast programs were done before that, so they looked slower than they are. Now a program warms up for at
+  least half a second, and a round is as many passes over the set as last 50 ms. The machine itself is rarely below a
+  load of 3 (a desktop in use), so a run now waits for a load below 5; 24 threads leave room for that.

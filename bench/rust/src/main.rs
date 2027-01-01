@@ -13,12 +13,16 @@ fn option(a: &[String], name: &str) -> Option<String> { a.iter().position(|x| x 
 fn measure<R>(a: &[String], texts: &[&str], score: impl Fn(&str, &str) -> R, bits: impl Fn(&R) -> Vec<f64>) {
     let rounds: usize = option(a, "--rounds").map_or(7, |x| x.parse().unwrap());
     let pairs = texts.len() / 2;
-    let mut totals = vec![];
-    for r in 0..=rounds {
+    let pass = || {
         let t0 = Instant::now();
         for p in texts.chunks(2) { black_box(&score(p[0], p[1])); }
-        if r > 0 { totals.push(t0.elapsed().as_nanos() as usize) }
-    }
+        t0.elapsed().as_nanos() as usize
+    };
+    let warm = Instant::now();
+    let mut one = pass();
+    while warm.elapsed().as_millis() < 500 { one = pass() }
+    let passes = 50_000_000 / one + 1;
+    let mut totals: Vec<usize> = (0..rounds).map(|_| (0..passes).map(|_| pass()).sum::<usize>() / passes).collect();
     totals.sort();
     if let Some(path) = option(a, "--out") {
         let all: Vec<u8> = texts.chunks(2).flat_map(|p| bits(&score(p[0], p[1]))).flat_map(f64::to_le_bytes).collect();

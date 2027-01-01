@@ -32,7 +32,7 @@ def run(cmd):
         lock = open(path, "a") if path else None
         if lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-        if load() < 3:
+        if load() < 5:
             break
         if lock:
             lock.close()
