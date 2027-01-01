@@ -2,7 +2,7 @@ namespace bloodrouge.bench
 
 /// `native ENGINE SET.pairs [--types rouge1,rouge2,rougeL,rougeLsum] [--stem] [--rounds 7] [--out SCORES.bin]`
 /// does what `bench/rust` does for the Rust programs, and prints the same line of JSON.
-/// ENGINE: `direct`, the direct port; `fast`, the package's own; `cold`, that without remembering stems.
+/// ENGINE: `direct`, the direct port; `bits`, that with the new way to common subsequences only; `fast`, the package's own; `cold`, that without remembering stems.
 pub fn main() -> u8 fails { std.sys.IoError, std.Malformed } {
     provide { std.sys.Host } {
         let a = std.os.args()
@@ -18,6 +18,10 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed } {
         let out = option(a, "--out")
         match a[0] {
             "direct" => measure(a[0], texts, rounds, out, { t, p => bloodrouge.direct.score(kinds, stem, t, p) })?,
+            "bits" => {
+                let scorer = bloodrouge.Scorer.new(false)
+                measure(a[0], texts, rounds, out, { t, p => bloodrouge.bits.score(mut scorer, kinds, stem, t, p) })?
+            },
             "cold" | "fast" => {
                 let scorer = bloodrouge.Scorer.new(stem)
                 scorer.keep = a[0] == "fast"

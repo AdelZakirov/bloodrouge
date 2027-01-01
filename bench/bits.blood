@@ -1,0 +1,42 @@
+namespace bloodrouge.bits
+
+/// The direct port with one thing changed: longest common subsequences 64 cells at a time. Only for the benchmark, to
+/// tell what this step alone gives.
+pub fn score(mut s: bloodrouge.Scorer, kinds: [bloodrouge.Kind], stemmer: bool, target: [u8], prediction: [u8]) -> Vec<bloodrouge.Score> {
+    let only_lsum = kinds.len() == 1 && kinds[0] is .Lsum
+    let target_tokens = if only_lsum { [] } else { bloodrouge.direct.tokenize(target, stemmer) }
+    let prediction_tokens = if only_lsum { [] } else { bloodrouge.direct.tokenize(prediction, stemmer) }
+    let out: Vec<bloodrouge.Score> = []
+    for k in kinds {
+        out.push(match k {
+            .L => lcs(mut s, k, [target_tokens.clone()], [prediction_tokens.clone()]),
+            .Lsum => lcs(mut s, k, [bloodrouge.direct.tokenize(x, stemmer) for x in bloodrouge.direct.sentences(target)], [bloodrouge.direct.tokenize(x, stemmer) for x in bloodrouge.direct.sentences(prediction)]),
+            .N { n } => bloodrouge.direct.score_ngrams(bloodrouge.direct.create_ngrams(target_tokens, n), bloodrouge.direct.create_ngrams(prediction_tokens, n)),
+        })
+    }
+    out
+}
+
+fn lcs(mut s: bloodrouge.Scorer, kind: bloodrouge.Kind, target: Vec<Vec<str>>, prediction: Vec<Vec<str>>) -> bloodrouge.Score {
+    let numbers: Map<str, u32> = Map.new()
+    let a: Vec<u32> = []
+    let a_ends: Vec<u32> = []
+    for sentence in target {
+        for t in sentence {
+            let next = numbers.len().to_u32() + 1
+            a.push(if numbers.index_of_str_opt(t) is .Some(i) { numbers.values_view()[i] } else {
+                numbers.insert(t.clone(), next)
+                next
+            })
+        }
+        if !sentence.is_empty() { a_ends.push(a.len().to_u32()) }
+    }
+    let b: Vec<u32> = []
+    let b_ends: Vec<u32> = []
+    for sentence in prediction {
+        for t in sentence { b.push(if numbers.index_of_str_opt(t) is .Some(i) { numbers.values_view()[i] } else { 0 }) }
+        if !sentence.is_empty() { b_ends.push(b.len().to_u32()) }
+    }
+    s.take(numbers.len().to_u32(), a, a_ends, b, b_ends)
+    bloodrouge.Score.of_tally(kind, s.tally(kind))
+}

@@ -67,3 +67,7 @@ Python 3.12, one thread: the same pairs, `score` in a loop, building the diction
   rise, and the fast programs were done before that, so they looked slower than they are. Now a program warms up for at
   least half a second, and a round is as many passes over the set as last 50 ms. The machine itself is rarely below a
   load of 3 (a desktop in use), so a run now waits for a load below 5; 24 threads leave room for that.
+- 2027-01-01, before any run that counts: a step between the two ends, `bits`: the direct port with nothing changed but
+  the longest common subsequences.
+- 2027-01-01: a run of some rows between 12:27 and 12:33 was thrown away: the other project's benchmark ran on the same core
+  at the same time, without the lock.

@@ -1,6 +1,6 @@
 """Random pairs of texts: every score of bloodrouge must have the bits, and the types, of rouge-score's.
 
-    python check/random_pairs.py [--pairs 100000] [--seed 1] [--jobs 8] [--words WORDS.json]
+    python check/random_pairs.py [--pairs 100000] [--seed 1] [--jobs 8] --words WORDS.json [--long]
 
 Every pair is scored for rouge1 to rouge9, rougeL and rougeLsum, with and without stemming, one by one and in a batch.
 """
@@ -14,6 +14,7 @@ ENDINGS = ["", "s", "es", "ed", "ing", "ly", "ness", "ation", "ational", "ies", 
 GAPS = [" ", " ", " ", " ", "  ", ", ", ". ", "-", "\n", ".\n", "\n\n", "\r\n", "\t", "’", " ", " ", "_"]
 ODD = ["K", "İ", "é", "Σ", "中文", "\U0001f600", "\ud800", "\udfff", "Ａ", "١", "ß", "\x00", "\x1c", "\x85", "ﬁ"]
 WORDS = []
+SIZES = [0, 1, 3, 10, 30, 30, 80, 80, 200]
 
 
 def words(r, n, variety):
@@ -39,7 +40,7 @@ def text(r, ws, lines):
 
 
 def pair(r):
-    size = r.choice([0, 1, 3, 10, 30, 30, 80, 80, 200])
+    size = r.choice(SIZES)
     variety = r.choice([2, 5, 30, 300])
     a = words(r, r.randint(0, size), variety)
     if r.random() < 0.7:
@@ -77,16 +78,20 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--jobs", type=int, default=8)
     ap.add_argument("--words", required=True)
+    ap.add_argument("--long", action="store_true")
     a = ap.parse_args()
+    if a.long:
+        SIZES[:] = [500, 1000, 2000]
+    per_job = 5 if a.long else 250
     WORDS.extend(json.load(open(a.words)))
-    jobs = [(a.seed * 1000000 + i, 250) for i in range(-(-a.pairs // 250))]
+    jobs = [(a.seed * 1000000 + i, per_job) for i in range(-(-a.pairs // per_job))]
     with multiprocessing.Pool(a.jobs) as pool:
         for i, bad in enumerate(pool.imap_unordered(work, jobs)):
             if bad:
                 print(bad)
                 pool.terminate()
                 sys.exit(1)
-    print("%d pairs for each of %d types, with and without stemming: no difference" % (250 * len(jobs), len(TYPES)))
+    print("%d pairs for each of %d types, with and without stemming: no difference" % (per_job * len(jobs), len(TYPES)))
 
 
 if __name__ == "__main__":

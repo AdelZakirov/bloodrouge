@@ -1,0 +1,62 @@
+"""Do the checks notice a fault? Puts one fault at a time into a copy of the repository and runs a command there.
+
+    python check/mutants.py COPY_DIR COMMAND...    # COMMAND gets the copy's path as its last argument, and must fail;
+                                                         # with 3 if the copy does not even build, which does not count
+"""
+import shutil, subprocess, sys
+from pathlib import Path
+
+FAULTS = [
+    ("the way back, short sentences: left and up swapped", "core/lcs.blood", "let stops = (~columns[j] | m) & below", "let stops = (columns[j] | m) & below"),
+    ("the way back, long sentences: a match is not left behind", "core/lcs.blood", "b.found[k] |= stop & m\n            below = (stop - 1) | stop & ~m", "b.found[k] |= stop & m\n            below = (stop - 1) | stop"),
+    ("no carry between blocks", "core/lcs.blood", "            b.carry[j] = over\n            v = sum | v & ~m\n            b.columns", "            b.carry[j] = false\n            v = sum | v & ~m\n            b.columns"),
+    ("no carry in the length", "core/lcs.blood", "                b.carry[j] = over\n", "                b.carry[j] = false\n"),
+    ("words counted more often than the prediction has them", "core/scorer.blood", "if s.left[w] > 0 {", "if s.left[w] >= 0 {"),
+    ("Kelvin sign not lower-cased", "core/scan.blood", "x84 = has(a, b, 0x84) || x84", "x84 = has(a, b, 0x85) || x84"),
+    ("dotted I not lower-cased", "core/scan.blood", "c4 = has(a, b, 0xc4) || c4", "c4 = has(a, b, 0xc5) || c4"),
+    ("the last line forgotten", "core/scan.blood", "    if words > last { ends.push(words) }", ""),
+    ("no word over the edge of a block", "core/scan.blood", "before = word >> 63", "before = 0"),
+    ("the n-gram table forgets its turn", "core/vocabulary.blood", "if tag >> 32 == v.turn && tag.to_u32() != 0", "if tag.to_u32() != 0"),
+    ("stems remembered by half the word", "core/vocabulary.blood", "s.slots[i].0.lo == k.lo && s.slots[i].0.hi == k.hi", "s.slots[i].0.lo == k.lo"),
+    ("words of 16 letters cut", "core/stem.blood", "(w.lo >> 1 >> (8 * w.n - 65)", "(w.lo >> (8 * w.n - 64)"),
+    ("a y after a y", "core/stem.blood", "if c & (bit >> 1) != 0 { c &= ~bit }", "if ~vowels & (bit >> 1) != 0 { c &= ~bit }"),
+    ("a stemming rule left out", "core/stem.blood", 'if has(t, "logi") { return w.rule(1, 2, 0) ?? w }', ""),
+    ("an irregular word left out", "core/stem.blood", '"howe", ', ""),
+    ("a stemming rule with another bound", "core/stem.blood", "w.rule(k, 0, 1)", "w.rule(k, 0, 0)"),
+    ("F1 worked out in another order", "core/score.blood", "2.0 * precision * recall / (precision + recall)", "2.0 / (1.0 / precision + 1.0 / recall)"),
+    ("floats where Google has ints", "python/core.c", "int ints = empty && s->codes[i] >= 10;", "int ints = 0;"),
+    ("lone surrogates as question marks", "python/core.c", '"surrogatepass"', '"ignore"'),
+    ("another order in a batch", "python/core.c", "b->results[i] = r == 2;", "b->results[i ^ 1] = r == 2;"),
+    ("means by the reciprocal", "python/bloodrouge/scoring.py", "sample_mean /= n", "sample_mean *= 1 / n"),
+    ("types changed on the way not seen", "python/bloodrouge/rouge_scorer.py", "if key != self._core_key:", "if self._core_key is None:"),
+    ("the last of the highest F1", "python/bloodrouge/rouge_scorer.py", "index = max(range(len(score_dicts)),", "index = max(reversed(range(len(score_dicts))),"),
+]
+
+
+def main():
+    copy, command = Path(sys.argv[1]), sys.argv[2:]
+    root = Path(__file__).resolve().parents[1]
+    missed = 0
+    for name, file, old, new in [(None, "README.md", "", "")] + FAULTS:
+        shutil.rmtree(copy, ignore_errors=True)
+        shutil.copytree(root, copy, ignore=shutil.ignore_patterns(".git", "target", "out"))
+        text = (copy / file).read_text()
+        if name and text.count(old) < 1:
+            sys.exit(f"{name}: no such place in {file}")
+        (copy / file).write_text(text.replace(old, new, 1))
+        r = subprocess.run([*command, str(copy.resolve())], capture_output=True, text=True)
+        if not name:
+            if r.returncode:
+                sys.exit("the checks fail without a fault:\n" + r.stdout + r.stderr)
+            continue
+        if r.returncode == 3:
+            sys.exit(f"{name}: does not build\n" + r.stdout[-2000:] + r.stderr[-2000:])
+        last = (r.stdout.strip().splitlines() or [""])[-1][:110]
+        print(("noticed    " if r.returncode else "NOT NOTICED") + f"  {name}: {last}", flush=True)
+        missed += r.returncode == 0
+    print(f"{len(FAULTS) - missed} of {len(FAULTS)} faults noticed")
+    sys.exit(missed != 0)
+
+
+if __name__ == "__main__":
+    main()
