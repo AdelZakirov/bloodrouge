@@ -1,7 +1,7 @@
 # bloodrouge
 
 A fast replacement for Google's [`rouge-score`](https://pypi.org/project/rouge-score/). It returns the same ROUGE scores
-to the last bit, and on real summaries it is about 180 to 960 times as fast. You change one import.
+to the last bit, and on real summaries it is about 160 to 950 times as fast. You change one import.
 
 ```
 pip install bloodrouge
@@ -29,19 +29,19 @@ stemming in brackets.
 
 | | rouge-score | rapidrouge | rouge-score-rs | bloodrouge |
 |---|---|---|---|---|
-| XSum | 155 (477) | 31.8 (44.9) | 3.83 (8.24) | **0.87 (1.13)** |
-| CNN/DailyMail | 769 (1668) | 111 (142) | 14.7 (28.7) | **2.20 (3.07)** |
-| PubMed | 4771 (7274) | 254 (331) | 54.4 (90.3) | **5.46 (7.60)** |
+| XSum | 155 (479) | 32.5 (43.5) | 3.79 (8.46) | **0.97 (1.26)** |
+| CNN/DailyMail | 949 (1946) | 124 (160) | 14.7 (28.8) | **2.35 (3.22)** |
+| PubMed | 4879 (7378) | 253 (333) | 54.4 (90.1) | **5.72 (7.74)** |
 
 The texts are 2,000 real pairs from each test set, the processor is an i7-13700. `rouge-score-rs` is the Python package of
-the Rust crate `rougers` and the fastest other package we know of: bloodrouge is 4.4 to 12 times as fast here. Each package is measured as PyPI has it;
-bloodrouge needs a processor with AVX2, the others do not.
+the Rust crate `rougers` and the fastest other package we know of: bloodrouge is 3.9 to 12 times as fast here. The others
+are measured as PyPI has them, built for any x86-64 processor, while bloodrouge needs one with AVX2.
 
-The lead is smaller in two cases. Without rougeLsum and without stemming it is 3.3 to 4.1 times. With `score_batch` on 24
-threads it is 3.2 to 8 times, because one thread has to make all the Python objects of the answer. By default `score_batch` uses every processor; on short texts 8 threads do as well as 24 or
-better.
+The lead is smaller in two cases. Without rougeLsum and without stemming it is 2.9 to 3.9 times. With `score_batch` on 24
+threads it is 2.9 to 7.6 times, because one thread has to make all the Python objects of the answer. By default
+`score_batch` uses every processor; on short texts 8 threads do as well as 24.
 
-`BootstrapAggregator` takes 32 ms for 2,000 scores of four types, where the other two take 178.
+`BootstrapAggregator` takes 31 ms for 2,000 scores of four types, where the other two take 178.
 
 [docs/RESULTS.md](docs/RESULTS.md) has all the tables, and [docs/MEASURING.md](docs/MEASURING.md) the rules they were made by.
 
@@ -55,7 +55,7 @@ found no difference in:
 - all 1,114,112 Unicode code points, and 3.27 million words for the stemmer;
 - Google's own 40 tests.
 
-We also put 31 faults into the code, one at a time, and the checks caught each of them. On every change GitHub runs a shorter
+We also put 41 faults into the code, one at a time, and the checks caught each of them. On every change GitHub runs a shorter
 version of the checks on Linux and macOS. [docs/CHECKS.md](docs/CHECKS.md) has the details.
 
 The core is written in [Blood](https://blood-lang.org), an early pre-alpha language, so please

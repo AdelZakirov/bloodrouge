@@ -23,11 +23,11 @@ No difference in any of them:
 - real texts (`--file`, see `bench/real.py`): the whole test sets of XSum, CNN/DailyMail and PubMed, 29,482 pairs, the same types;
 - stems: 272,295 different words from NLTK's and the system's word lists, and 3,000,000 made-up ones;
 - 1,114,112 code points; 1,018 calls at the corners; 40 tests of the original;
-- `check/long_run.py`: after a warm-up, 900 rounds of everything leave the process no larger; 8 threads on one scorer and 4 forked processes
-  get the same scores.
+- `check/long_run.py`: after a warm-up, 900 rounds of everything leave the process no larger; 8 threads on one scorer and 4
+  forked processes get the same scores.
 
-Of 31 faults put into the code, the checks noticed all 31. In an earlier run two had gone unnoticed: stems remembered by half
-of their word, for which there is a test now, and an irregular word left out, which the tests in Blood notice.
+Of 41 faults put into the code, the checks notice all 41. The run itself had 40 and noticed 39: the tables of a long text
+could be kept unseen. The check was made stricter and one more fault of that kind added, and both are noticed now.
 
 That run was on Linux. Most of these checks, with fewer random pairs and words, also run on GitHub for every change
 (`.github/workflows/wheels.yml`): on Linux and on macOS with Apple silicon, with Python 3.10, 3.12 and 3.14, on the very wheels
