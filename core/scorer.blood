@@ -31,7 +31,7 @@ pub fn Scorer.new(stemmer: bool) -> Scorer {
         keep: true,
         words: bloodrouge.scan.Words.new(),
         vocabulary: bloodrouge.vocabulary.Vocabulary.new(),
-        stems: bloodrouge.vocabulary.Stems.new(),
+        stems: bloodrouge.vocabulary.Stems.new(stemmer),
         bits: bloodrouge.lcs.Bits.new(),
         target: [],
         target_ends: [],
@@ -107,19 +107,22 @@ fn Scorer.common(mut s: Scorer, n: u64) -> Tally {
     s.target_grams.append_copy(s.target)
     s.prediction_grams.clear()
     s.prediction_grams.append_copy(s.prediction)
-    for k in 2..=n {
+    for k in 2..n {
         s.grams.start(s.target.len())
-        for i in 0..=s.target.len() - k {
-            s.target_grams[i] = s.grams.add(bloodrouge.vocabulary.Key { lo: s.target_grams[i].to_u64() << 32 | s.target[i + k - 1].to_u64(), hi: 0 })
-        }
-        for i in 0..=s.prediction.len() - k {
-            let head = s.prediction_grams[i].to_u64()
-            let tail = s.prediction[i + k - 1].to_u64()
-            s.prediction_grams[i] = if head == 0 || tail == 0 { 0 } else { s.grams.find(bloodrouge.vocabulary.Key { lo: head << 32 | tail, hi: 0 }) }
-        }
+        for i in 0..=s.target.len() - k { s.target_grams[i] = s.grams.add(pair(s.target_grams[i], s.target[i + k - 1])) }
+        for i in 0..=s.prediction.len() - k { s.prediction_grams[i] = s.grams.find(pair(s.prediction_grams[i], s.prediction[i + k - 1])) }
     }
-    Tally { hits: common(mut s.left, s.target_grams.view_of()[..target], s.prediction_grams.view_of()[..prediction], s.grams.size), target, prediction }
+    s.grams.start(s.target.len())
+    for i in 0..target { s.grams.put(pair(s.target_grams[i], s.target[i + n - 1]).lo) }
+    let hits: u64 = 0
+    for i in 0..prediction { hits += s.grams.take(pair(s.prediction_grams[i], s.prediction[i + n - 1]).lo) }
+    Tally { hits, target, prediction }
 }
+
+/// A pair with a 0, a word or n-gram that the reference has not, is never found.
+@inline(always)
+@overflow(wrap)
+fn pair(head: u32, tail: u32) -> bloodrouge.vocabulary.Key { bloodrouge.vocabulary.Key { lo: head.to_u64() << 32 | tail.to_u64(), hi: 0 } }
 
 fn Scorer.summary(mut s: Scorer) -> u64 {
     if s.target.is_empty() || s.prediction.is_empty() { return 0 }

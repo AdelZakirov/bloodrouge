@@ -1,0 +1,35 @@
+namespace bloodrouge.stem
+
+/// A made-up word: a few letters, then parts the rules look for.
+fn made_up(mut r: std.rand.Rng) -> str {
+    let parts: [view str] = ["a", "e", "i", "o", "u", "y", "b", "l", "s", "t", "z", "w", "x", "7", "al", "ic", "iv", "ou", "at", "iz", "bl", "ab", "ib", "ed", "ing", "eed",
+        "ies", "ied", "sses", "ational", "tional", "enci", "anci", "izer", "bli", "alli", "entli", "eli", "ousli", "ization", "ation", "ator", "alism", "iveness", "fulness",
+        "ousness", "aliti", "iviti", "biliti", "fulli", "logi", "icate", "ative", "alize", "iciti", "ical", "ful", "ness", "ance", "ence", "er", "able", "ible", "ant", "ement",
+        "ment", "ent", "sion", "tion", "ion", "ism", "ate", "iti", "ous", "ive", "ize", "ll", "ss", "pp"]
+    let s = ""
+    for _ in 0..1 + r.below(5) { s.push(parts[if r.below(2) == 0 { r.below(14) } else { r.below(parts.len()) }]) }
+    s
+}
+
+fn stemmed(word: str) -> str {
+    let text: [u8; 32] = ['~'; 32]
+    for i in 0..word.len() { text[i] = word.byte(i) }
+    let (lo, hi) = stem(text, 0, word.len())
+    let out = ""
+    for i in 0..16u64 {
+        let c = ((if i < 8 { lo } else { hi }) >> (8 * (i % 8)) & 0xff).to_u8()
+        if c != 0 { out.push_byte(c) }
+    }
+    out
+}
+
+test "stems are those of the direct port" {
+    let r = std.rand.seeded(9)
+    for _ in 0..2000000u64 {
+        let word = made_up(mut r)
+        if word.len() >= 3 && word.len() <= 16 { assert stemmed(word) == bloodrouge.porter.stem(word.clone()) }
+    }
+    for word in ["sky", "skies", "dying", "lying", "tying", "news", "innings", "inning", "outings", "outing", "cannings", "canning", "howe", "proceed", "exceed", "succeed", "flies", "dies", "spied", "died", "feed", "agreed"] {
+        assert stemmed(word.clone()) == bloodrouge.porter.stem(word.clone())
+    }
+}

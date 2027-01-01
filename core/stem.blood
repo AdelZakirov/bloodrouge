@@ -1,0 +1,258 @@
+// Kernel: the stemmer of core/porter.blood on a word held in two numbers, without a branch a letter.
+// Reference: core/porter.blood#stem
+// Test: core/stem_tests.blood#stems are those of the direct port
+//
+// The rules are those of `nltk/stem/porter.py` (NLTK 3.10.4, mode NLTK_EXTENSIONS), Copyright (C) 2001-2026 NLTK
+// Project, Apache License 2.0. Changed: the way they are worked out.
+//
+// Whether a letter is a consonant depends only on the letters before it, so one bit a letter, worked out once, holds
+// for every stem the steps cut off; and no rule puts more than `e`, `i` or `le` after what it leaves.
+namespace bloodrouge.stem
+
+/// The first `n` letters of `lo` and `hi`; what stands after them does not matter.
+@derive(Copy)
+struct Word { lo: u64, hi: u64, n: u64, consonants: u64 }
+
+@overflow(wrap)
+@inline(always)
+fn first(n: u64) -> u64 { (1u64 << n) - 1 }
+
+/// The last eight letters, the last one in the lowest byte; zeros before a shorter word.
+@overflow(wrap)
+@inline(always)
+fn Word.tail(w: Word) -> u64 {
+    if w.n <= 8 { return (w.lo << (64 - 8 * w.n)).swap_bytes() }
+    (w.lo >> 1 >> (8 * w.n - 65) | w.hi << (128 - 8 * w.n)).swap_bytes()
+}
+
+@overflow(wrap)
+@inline(always)
+fn has(tail: u64, suffix: view str) -> bool {
+    let x: u64 = 0
+    for i in 0..suffix.len() { x = x << 8 | suffix.byte(i).to_u64() }
+    tail & first(8 * suffix.len()) == x
+}
+
+/// How often a vowel is followed by a consonant in the first `n` letters.
+@overflow(wrap)
+@inline(always)
+fn Word.measure(w: Word, n: u64) -> u64 { ((~w.consonants << 1) & w.consonants & first(n) & ~1u64).popcount() }
+
+@overflow(wrap)
+@inline(always)
+fn Word.vowel(w: Word, n: u64) -> bool { ~w.consonants & first(n) != 0 }
+
+@overflow(wrap)
+@inline(always)
+fn Word.cut(w: Word, k: u64) -> Word { Word { lo: w.lo, hi: w.hi, n: w.n - k, consonants: w.consonants } }
+
+/// The word and one letter more: `e`, `i` or `l`.
+@overflow(wrap)
+@inline(always)
+fn Word.put(w: Word, c: u8) -> Word {
+    let at = 8 * (w.n & 7)
+    let hole = ~(0xffu64 << at)
+    let letter = c.to_u64() << at
+    let bit = 1u64 << w.n
+    let consonants = if c == 'l' { w.consonants | bit } else { w.consonants & ~bit }
+    if w.n < 8 { Word { lo: w.lo & hole | letter, hi: w.hi, n: w.n + 1, consonants } } else { Word { lo: w.lo, hi: w.hi & hole | letter, n: w.n + 1, consonants } }
+}
+
+/// Whether the first `n` letters end in consonant, vowel, consonant, the last not w, x or y; `last` is the last one.
+@overflow(wrap)
+@inline(always)
+fn Word.cvc(w: Word, n: u64, last: u8) -> bool {
+    if n < 3 { return n == 2 && w.consonants & 3 == 2 }
+    w.consonants >> (n - 3) & 7 == 5 && last != 'w' && last != 'x' && last != 'y'
+}
+
+@inline(always)
+fn is(v: simd<u8, 16>, c: u8) -> simd<bool, 16> { std.simd.u8x16.in_range(v, c, c) }
+
+/// A bit for each of the 16 letters from `at` on that is a consonant.
+@overflow(wrap)
+@inline(always)
+fn consonants(text: [u8], at: u64) -> u64 {
+    let v = std.simd.u8x16.load_slice(text, at)
+    let vowels = (is(v, 'a') | is(v, 'e') | is(v, 'i') | is(v, 'o') | is(v, 'u')).bitmask().to_u64()
+    let y = is(v, 'y').bitmask().to_u64()
+    let c = ~vowels
+    // a y is a consonant first in the word or after a vowel
+    while y != 0 {
+        let bit = y & (0 - y)
+        if c & (bit >> 1) != 0 { c &= ~bit }
+        y &= y - 1
+    }
+    c
+}
+
+@overflow(wrap)
+@inline(always)
+fn step1a(w: Word) -> Word {
+    let t = w.tail()
+    if t & 0xff != 's' || has(t, "ss") && !has(t, "sses") { return w }
+    w.cut(if has(t, "sses") || has(t, "ies") && w.n != 4 { 2 } else { 1 })
+}
+
+@overflow(wrap)
+@inline(always)
+fn step1b(w: Word) -> Word {
+    let t = w.tail()
+    if has(t, "ied") { return w.cut(if w.n == 4 { 1 } else { 2 }) }
+    if has(t, "eed") { return w.cut(if w.measure(w.n - 3) > 0 { 1 } else { 0 }) }
+    let k = if has(t, "ed") { 2u64 } else if has(t, "ing") { 3u64 } else { return w }
+    if !w.vowel(w.n - k) { return w }
+    let s = w.cut(k)
+    let t = s.tail()
+    if has(t, "at") || has(t, "bl") || has(t, "iz") { return s.put('e') }
+    let c = t.to_u8()
+    if s.n >= 2 && t >> 8 & 0xff == t & 0xff && s.consonants >> (s.n - 1) & 1 == 1 { return s.cut(if c == 'l' || c == 's' || c == 'z' { 0 } else { 1 }) }
+    if s.measure(s.n) == 1 && s.cvc(s.n, c) { s.put('e') } else { s }
+}
+
+@overflow(wrap)
+@inline(always)
+fn step1c(w: Word) -> Word {
+    if w.tail() & 0xff == 'y' && w.n > 2 && w.consonants >> (w.n - 2) & 1 == 1 { w.cut(1).put('i') } else { w }
+}
+
+/// Without the last `k` letters if what is before the `k + more` last ones measures more than `least`.
+@overflow(wrap)
+@inline(always)
+fn Word.rule(w: Word, k: u64, more: u64, least: u64) -> Option<Word> { if w.measure(w.n - k - more) > least { .Some(w.cut(k)) } else { .None } }
+
+/// `cut`, then `e`.
+@overflow(wrap)
+@inline(always)
+fn Word.rule_e(w: Word, k: u64, more: u64) -> Word { if w.measure(w.n - k - more) > 0 { w.cut(k).put('e') } else { w } }
+
+@overflow(wrap)
+fn step2(w: Word) -> Word {
+    let t = w.tail()
+    match t.to_u8() {
+        'l' => {
+            if has(t, "ational") { return w.rule_e(5, 2) }
+            if has(t, "tional") { return w.rule(2, 4, 0) ?? w }
+        },
+        'i' => {
+            if has(t, "alli") { return if w.rule(2, 2, 0) is .Some(s) { step2(s) } else { w } }
+            if has(t, "enci") || has(t, "anci") { return w.rule_e(1, 3) }
+            if has(t, "bli") { return w.rule_e(1, 2) }
+            if has(t, "entli") { return w.rule(2, 3, 0) ?? w }
+            if has(t, "eli") { return w.rule(2, 1, 0) ?? w }
+            if has(t, "ousli") { return w.rule(2, 3, 0) ?? w }
+            if has(t, "aliti") { return w.rule(3, 2, 0) ?? w }
+            if has(t, "iviti") { return w.rule_e(3, 2) }
+            if has(t, "biliti") { return if w.measure(w.n - 6) > 0 { w.cut(5).put('l').put('e') } else { w } }
+            if has(t, "fulli") { return w.rule(2, 3, 0) ?? w }
+            // the stem that is measured here has the l
+            if has(t, "logi") { return w.rule(1, 2, 0) ?? w }
+        },
+        'r' => {
+            if has(t, "izer") { return w.rule(1, 3, 0) ?? w }
+            if has(t, "ator") { return w.rule_e(2, 2) }
+        },
+        'n' => {
+            if has(t, "ization") { return w.rule_e(5, 2) }
+            if has(t, "ation") { return w.rule_e(3, 2) }
+        },
+        'm' => if has(t, "alism") { return w.rule(3, 2, 0) ?? w },
+        's' => {
+            if has(t, "iveness") || has(t, "fulness") || has(t, "ousness") { return w.rule(4, 3, 0) ?? w }
+        },
+        _ => {},
+    }
+    w
+}
+
+@overflow(wrap)
+@inline(always)
+fn step3(w: Word) -> Word {
+    let t = w.tail()
+    match t.to_u8() {
+        'e' => {
+            if has(t, "icate") || has(t, "alize") { return w.rule(3, 2, 0) ?? w }
+            if has(t, "ative") { return w.rule(5, 0, 0) ?? w }
+        },
+        'i' => if has(t, "iciti") { return w.rule(3, 2, 0) ?? w },
+        'l' => {
+            if has(t, "ical") { return w.rule(2, 2, 0) ?? w }
+            if has(t, "ful") { return w.rule(3, 0, 0) ?? w }
+        },
+        's' => if has(t, "ness") { return w.rule(4, 0, 0) ?? w },
+        _ => {},
+    }
+    w
+}
+
+@overflow(wrap)
+@inline(always)
+fn step4(w: Word) -> Word {
+    let t = w.tail()
+    let k: u64 = match t.to_u8() {
+        'l' => if has(t, "al") { 2 } else { 0 },
+        'e' => if has(t, "ance") || has(t, "ence") || has(t, "able") || has(t, "ible") { 4 } else if has(t, "ate") || has(t, "ive") || has(t, "ize") { 3 } else { 0 },
+        'r' => if has(t, "er") { 2 } else { 0 },
+        'c' => if has(t, "ic") { 2 } else { 0 },
+        't' => if has(t, "ement") { 5 } else if has(t, "ment") { 4 } else if has(t, "ant") || has(t, "ent") { 3 } else { 0 },
+        'n' => if has(t, "sion") || has(t, "tion") { 3 } else { 0 },
+        'u' => if has(t, "ou") { 2 } else { 0 },
+        'm' => if has(t, "ism") { 3 } else { 0 },
+        'i' => if has(t, "iti") { 3 } else { 0 },
+        's' => if has(t, "ous") { 3 } else { 0 },
+        _ => 0,
+    }
+    if k == 0 { w } else { w.rule(k, 0, 1) ?? w }
+}
+
+@overflow(wrap)
+@inline(always)
+fn step5(w: Word) -> Word {
+    let t = w.tail()
+    if t & 0xff == 'e' {
+        let m = w.measure(w.n - 1)
+        if m > 1 || m == 1 && !w.cvc(w.n - 1, (t >> 8).to_u8()) { return step5b(w.cut(1)) }
+        return w
+    }
+    step5b(w)
+}
+
+@overflow(wrap)
+@inline(always)
+fn step5b(w: Word) -> Word { if has(w.tail(), "ll") && w.measure(w.n - 1) > 1 { w.cut(1) } else { w } }
+
+@inline(always)
+fn spelled(word: view str) -> u64 {
+    let x: u64 = 0
+    for i in 0..word.len() { x |= word.byte(i).to_u64() << (8 * i) }
+    x
+}
+
+/// The words with stems of their own, by their letters; all have up to eight.
+@inline(always)
+fn irregular(w: u64) -> u64 {
+    if w == spelled("sky") || w == spelled("skies") { return spelled("sky") }
+    if w == spelled("dying") { return spelled("die") }
+    if w == spelled("lying") { return spelled("lie") }
+    if w == spelled("tying") { return spelled("tie") }
+    if w == spelled("innings") { return spelled("inning") }
+    if w == spelled("outings") { return spelled("outing") }
+    if w == spelled("cannings") { return spelled("canning") }
+    for same in ["news", "inning", "outing", "canning", "howe", "proceed", "exceed", "succeed"] {
+        if w == spelled(same) { return w }
+    }
+    0
+}
+
+/// The stem of the word of 3 to 16 letters a-z and 0-9 at `at`, zeros after it; 16 bytes from `at` on can be read.
+@overflow(wrap)
+pub fn stem(text: [u8], at: u64, n: u64) -> (u64, u64) {
+    let lo = std.bytes.load_u64_le(text, at)
+    if n <= 8 {
+        let own = irregular(lo & bloodrouge.vocabulary.MASKS[n])
+        if own != 0 { return (own, 0) }
+    }
+    let w = Word { lo, hi: std.bytes.load_u64_le(text, at + 8), n, consonants: consonants(text, at) }
+    let w = step5(step4(step3(step2(step1c(step1b(step1a(w)))))))
+    (w.lo & bloodrouge.vocabulary.MASKS[std.num.min(w.n, 8)], w.hi & bloodrouge.vocabulary.MASKS[std.num.max(w.n, 8) - 8])
+}

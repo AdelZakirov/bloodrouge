@@ -1,0 +1,42 @@
+namespace bloodrouge.parts
+
+/// `parts SET.pairs [--stem [--cold]]`: nanoseconds a pair for each step of the scorer, each step timed over all pairs.
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let a = std.os.args()
+        let blob = std.sys.Fs.read(a[0])?
+        let texts = bloodrouge.bench.split(blob)
+        let stem = a.contains("--stem")
+        let pairs = texts.len() / 2
+        let words = bloodrouge.scan.Words.new()
+        let s = bloodrouge.Scorer.new(stem)
+        s.keep = !a.contains("--cold")
+        let scan = best(pairs, { i =>
+            words.scan(texts[2 * i])
+            words.scan(texts[2 * i + 1])
+        })
+        let read = best(pairs, { i => s.read(texts[2 * i], texts[2 * i + 1]) })
+        say("scan", scan)?
+        say("number", read - scan)?
+        for k in [bloodrouge.Kind.N { n: 1 }, .N { n: 2 }, .N { n: 3 }, .L, .Lsum] {
+            let t = best(pairs, { i =>
+                s.read(texts[2 * i], texts[2 * i + 1])
+                let _ = s.tally(k).hits.black_box()
+            })
+            say("$k", t.saturating_sub(read))?
+        }
+    }
+    0
+}
+
+fn say(name: str, ns: u64) needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.write_out("$name $ns\n")? }
+
+fn best(pairs: u64, f: (u64) -> ()) -> u64 {
+    let least = std.u64.MAX
+    for _ in 0..40u64 {
+        let t0 = std.perf.now_ns()
+        for i in 0..pairs { f(i) }
+        least = std.num.min(least, std.perf.now_ns() - t0)
+    }
+    least / pairs
+}
