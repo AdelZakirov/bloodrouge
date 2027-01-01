@@ -5,6 +5,7 @@
 
 import array
 import collections
+import operator
 import os
 import re
 
@@ -28,6 +29,7 @@ class RougeScorer(scoring.BaseScorer):
 
     _core = None
     _core_key = None
+    _split_summaries = False
 
     def __init__(self, rouge_types, use_stemmer=False, split_summaries=False, tokenizer=None):
         self.rouge_types = rouge_types
@@ -42,18 +44,20 @@ class RougeScorer(scoring.BaseScorer):
         types = self.rouge_types
         if type(types) is not list and type(types) is not tuple:
             return None
-        key = (tuple(types), self._tokenizer, self._split_summaries)
+        parts = tokenizers.parts(self._tokenizer)
+        if parts is None:
+            return None
+        key = (tuple(types), self._tokenizer, self._tokenizer._stemmer, self._split_summaries)
         if key != self._core_key:
             self._core_key = key
             self._core = None
             if (
-                type(self._tokenizer) is tokenizers.DefaultTokenizer
-                and not self._split_summaries
+                not self._split_summaries
                 and len(types) <= 64
                 and all(type(t) is str and t in _CODES for t in types)
             ):
                 codes = bytes(_CODES[t] for t in types)
-                self._core = _core.Scorer(key[0], codes, self._tokenizer._stemmer is not None, scoring.Score, self._tokenizer, self._split_summaries)
+                self._core = _core.Scorer(key[0], codes, self._tokenizer._stemmer is not None, scoring.Score, self._tokenizer, self._split_summaries, parts)
         return self._core
 
     def score(self, target, prediction):
@@ -89,13 +93,16 @@ class RougeScorer(scoring.BaseScorer):
         `threads`: how many; by default the environment variable BLOODROUGE_THREADS, else all processors this process
         may use. What needs the Python way is scored one by one.
         """
+        for name, texts in (("targets", targets), ("predictions", predictions)):
+            if isinstance(texts, (str, bytes)):
+                raise TypeError("%s: a list of texts, please, not a single one" % name)
+        threads = _threads(threads)
         targets, predictions = tuple(targets), tuple(predictions)
         if len(targets) != len(predictions):
             raise ValueError("%d targets, but %d predictions" % (len(targets), len(predictions)))
         if type(self).score is RougeScorer.score:
             native = self._native()
             if native is not None:
-                threads = threads or int(os.environ.get("BLOODROUGE_THREADS") or 0) or _processors()
                 scores = native.score_batch(targets, predictions, threads)
                 if scores is None:
                     scores = native.score_batch(tuple(map(_plain, targets)), tuple(map(_plain, predictions)), threads)
@@ -145,6 +152,20 @@ def _plain(text):
     if t is not str and issubclass(t, str) and t.lower is str.lower and t.split is str.split:
         return str.__str__(text)
     return text
+
+
+def _threads(threads):
+    try:
+        threads = 0 if threads is None else operator.index(threads)
+    except TypeError:
+        raise TypeError("threads: a whole number, please, not %r" % (threads,)) from None
+    if not threads:
+        set_to = os.environ.get("BLOODROUGE_THREADS") or "0"
+        try:
+            threads = int(set_to)
+        except ValueError:
+            raise ValueError("the environment variable BLOODROUGE_THREADS: a whole number, please, not %r" % set_to) from None
+    return min(max(threads, 1), 1 << 20) if threads else _processors()
 
 
 def _processors():

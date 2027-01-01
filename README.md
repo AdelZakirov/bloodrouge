@@ -66,7 +66,8 @@ The core is written in [Blood](https://blood-lang.org), an early pre-alpha langu
 - `RougeScorer` with `rouge1` to `rouge9`, `rougeL`, `rougeLsum` and `use_stemmer`; `score` and `score_multi`.
 - `split_summaries`, after `pip install "bloodrouge[nltk]"`.
 - Your own `tokenizer`. Python then finds the words and the core only compares them, so the gain is smaller. The same goes
-  for `split_summaries` and for texts given as `bytes`.
+  for `split_summaries`, for texts given as `bytes`, and for code that replaces parts of the default tokenizer, as some does
+  for languages other than English.
 - `scoring.BootstrapAggregator`: after the same `numpy.random.seed` you get the same confidence intervals.
 - `tokenizers.DefaultTokenizer` and `tokenize.tokenize`.
 
@@ -84,7 +85,7 @@ A few things differ from `rouge-score`:
 
 - The command-line tools (`rouge.py`, `io.py`, `create_pyrouge_files.py`) are missing.
 - A text of 4 GiB or more raises an `OverflowError`.
-- A scorer keeps its working memory for the next call, several times the size of the largest text it has seen.
+- A scorer keeps its working memory for the next call, at most some tens of megabytes.
 - The message "Using default tokenizer." is not logged.
 - The private attribute `_stemmer` of `DefaultTokenizer` is not an NLTK stemmer.
 

@@ -45,6 +45,17 @@ def forked(want):
     return repr(scorer.score_batch(TEXTS, TEXTS[::-1], threads=4)) == want
 
 
+def with_rubbish(scorer):
+    def call():
+        os.environ["BLOODROUGE_THREADS"] = "many"
+        try:
+            scorer.score_batch(["a"], ["b"])
+        finally:
+            del os.environ["BLOODROUGE_THREADS"]
+
+    return call
+
+
 def main():
     scorer = rouge_scorer.RougeScorer(TYPES, use_stemmer=True)
     want = everything(scorer)
@@ -99,6 +110,25 @@ def main():
     scorer.score_batch(TEXTS * 20, TEXTS[::-1] * 20, threads=2)
     times = int(20 * 3 / (time.monotonic() - start)) + 1  # for about three seconds
     targets, predictions = tuple(TEXTS * times), tuple(TEXTS[::-1] * times)
+    before, long = size(), " ".join("w%d" % random.randrange(20000) for _ in range(60000))
+    scorer.score(long, long + "\nthe end")
+    scorer.score_batch([long], [long + "\nthe end"])
+    kept = size() - before
+    print(f"two texts of {len(long)} letters: {kept} KiB kept")
+    assert kept < 64 << 10
+
+    for wrong, said in ((lambda: scorer.score_batch("a", ["b"]), "targets: a list"), (lambda: scorer.score_batch(["a"], b"b"), "predictions: a list"),
+                        (lambda: scorer.score_batch(["a"], ["b"], threads="4"), "threads: a whole"), (lambda: scorer.score_batch(["a"], ["b"], threads=1.5), "threads: a whole"),
+                        (lambda: scorer.score_batch(["a"], ["b", "c"]), "1 targets, but 2"), (with_rubbish(scorer), "BLOODROUGE_THREADS: a whole")):
+        try:
+            wrong()
+            assert False, said
+        except (TypeError, ValueError) as e:
+            assert said in str(e), e
+    for threads in (None, 0, -1, True, 10**30):
+        assert scorer.score_batch(["a"], ["b"], threads=threads) == [scorer.score("a", "b")]
+    print("wrong arguments: clear messages")
+
     threading.Timer(0.3, os.kill, (os.getpid(), signal.SIGINT)).start()
     start = time.monotonic()
     try:

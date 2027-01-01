@@ -11,6 +11,12 @@
 #define KINDS 64  // more types than that are left to the Python path
 #define LONG 100000  // from so many bytes on a pair takes long enough to let other threads of Python run
 
+// What must be in a dict for the words still to be those of the core; `was` is None for nothing.
+#define PARTS 6
+typedef struct {
+    PyObject *at, *name, *was;
+} Part;
+
 typedef struct {
     PyObject_HEAD
     uint64_t core;
@@ -19,8 +25,11 @@ typedef struct {
     uint8_t codes[KINDS];
     PyObject *names;  // a tuple, the keys of the answers
     PyObject *tokenizer, *split;  // what the scorer was made for, besides the names
+    PyObject *parts;  // a tuple of PARTS tuples, from tokenizers.py
+    Part part[PARTS];  // the same, unpacked
+    PyObject *name, *tokenize;  // and the same for this method of the tokenizer's class
     PyTypeObject *score;
-    allocfunc make;
+    newfunc make;
     PyObject *zero;
 } Scorer;
 
@@ -49,9 +58,9 @@ static uint64_t take(Scorer *s) {
     return core ? core : bloodrouge_open(s->stemmer);
 }
 
-static void give_back(Scorer *s, uint64_t core) {
+static void give_back(Scorer *s, uint64_t core, int grown) {
     if (!core) return;
-    if (s->core) bloodrouge_close(core);
+    if (s->core || grown) bloodrouge_close(core);
     else s->core = core;
 }
 
@@ -84,45 +93,63 @@ static int read_text(PyObject *o, Text *t) {
     return 1;
 }
 
+// Whether a pair leaves a core with tables of some tens of megabytes, which are not worth keeping: they grow with the
+// text, and those for rougeLsum with the product of both.
+static int grows(const Text *t, const Text *p) { return t->size + p->size > 1 << 22 || (double)t->size * p->size > 1e10; }
+
 static const uint8_t *bytes(const Text *t) { return (const uint8_t *)t->at; }
 
-// {name: Score(precision, recall, fmeasure)}. A rougeL of a text without words is made of ints, as Google's is.
+// {name: Score(precision, recall, fmeasure)}. A rougeL of a text without words is made of ints, as Google's is. Scores are
+// made by tuple.__new__, for a tuple has fields of its own to set, from Python 3.14 on that of its hash. It copies the
+// three numbers, so one tuple can hold them for all types.
 static PyObject *answer(Scorer *s, const double *v, int empty) {
-    PyObject *d = PyDict_New(), *x[3] = {NULL, NULL, NULL};
-    if (!d) return NULL;
+    PyObject *d = PyDict_New(), *args = PyTuple_New(1), *three = PyTuple_New(3);
+    if (!d || !args || !three) {
+        Py_XDECREF(three);
+        goto fail;
+    }
+    PyTuple_SetItem(args, 0, three);  // which now has the only reference
     int ints = 0;
     for (Py_ssize_t i = 0; i < s->kinds; i++, v += 3) {
         int these = empty && s->codes[i] >= 10;
-        PyObject *score = s->make(s->score, 3);
-        if (!score) goto fail;
         for (int k = 0; k < 3; k++) {
             // a number often is that of the type before, as with rougeL and rougeLsum of single lines
-            if (!x[k] || these != ints || memcmp(v + k, v + k - 3, sizeof(double))) {
-                Py_XDECREF(x[k]);
-                x[k] = these ? Py_NewRef(s->zero) : PyFloat_FromDouble(v[k]);
-            }
-            if (!x[k] || PyTuple_SetItem(score, k, Py_NewRef(x[k])) < 0) {
-                Py_DECREF(score);
-                goto fail;
-            }
+            if (i && these == ints && !memcmp(v + k, v + k - 3, sizeof(double))) continue;
+            PyObject *x = these ? Py_NewRef(s->zero) : PyFloat_FromDouble(v[k]);
+            if (!x || PyTuple_SetItem(three, k, x) < 0) goto fail;
         }
         ints = these;
+        PyObject *score = s->make(s->score, args, NULL);
+        if (!score) goto fail;
         int bad = PyDict_SetItem(d, PyTuple_GetItem(s->names, i), score);
         Py_DECREF(score);
         if (bad) goto fail;
     }
-    for (int k = 0; k < 3; k++) Py_XDECREF(x[k]);
+    Py_DECREF(args);
     return d;
 fail:
-    for (int k = 0; k < 3; k++) Py_XDECREF(x[k]);
-    Py_DECREF(d);
+    Py_XDECREF(args);
+    Py_XDECREF(d);
     return NULL;
+}
+
+// Whether the tokenizer still does as the core does, and nobody has put other functions or patterns into it.
+static int as_made(Scorer *s) {
+    for (const Part *p = s->part; p < s->part + PARTS; p++) {
+        PyObject *now = PyDict_GetItemWithError(p->at, p->name);
+        if ((now ? now : Py_None) != p->was) return 0;
+    }
+    PyObject *tokenize = PyObject_GetAttr((PyObject *)Py_TYPE(s->tokenizer), s->name);
+    if (!tokenize) PyErr_Clear();
+    Py_XDECREF(tokenize);
+    return tokenize == s->tokenize;
 }
 
 // Whether the settings are still those that the scorer was made for. Other objects that mean the same are for the
 // Python path to compare.
 static int same(Scorer *s, PyObject *types, PyObject *tokenizer, PyObject *split) {
     if (types == Py_None) return 1;  // who asks has compared them
+    if (!s->tokenize) return 0;
     if (tokenizer != s->tokenizer || split != s->split) return 0;
     int list = PyList_CheckExact(types);
     if (!list && !PyTuple_CheckExact(types)) return 0;
@@ -130,7 +157,7 @@ static int same(Scorer *s, PyObject *types, PyObject *tokenizer, PyObject *split
     for (Py_ssize_t i = 0; i < s->kinds; i++) {
         if ((list ? PyList_GetItem(types, i) : PyTuple_GetItem(types, i)) != PyTuple_GetItem(s->names, i)) return 0;
     }
-    return 1;
+    return as_made(s);
 }
 
 // score(target, prediction, types, tokenizer, split): None if the settings are others or a text is not a plain str.
@@ -158,7 +185,7 @@ static PyObject *Scorer_score(Scorer *s, PyObject *const *args, Py_ssize_t n) {
         Py_END_ALLOW_THREADS
     }
     if (r) {
-        give_back(s, core);
+        give_back(s, core, grows(&t, &p));
         out = answer(s, v, r == 2);
     } else trapped();
     Py_XDECREF(t.hold);
@@ -191,19 +218,23 @@ static int next_step(Batch *b, uint64_t *core) {
     if (k >= b->steps) return 0;
     if (!*core) *core = bloodrouge_open(b->stemmer);
     Py_ssize_t from = k * b->step, to = from + b->step < b->pairs ? from + b->step : b->pairs;
-    for (Py_ssize_t i = from; *core && i < to; i++) {
+    int fine = *core != 0;
+    for (Py_ssize_t i = from; fine && i < to; i++) {
         const Text *t = b->texts + 2 * i;
-        uint32_t r = bloodrouge_score(*core, b->codes, b->kinds, bytes(t), t->size, bytes(t + 1), t[1].size, b->values + 3 * b->kinds * i, 3 * b->kinds);
-        if (!r) *core = 0;
+        if (!*core) *core = bloodrouge_open(b->stemmer);
+        uint32_t r = *core ? bloodrouge_score(*core, b->codes, b->kinds, bytes(t), t->size, bytes(t + 1), t[1].size, b->values + 3 * b->kinds * i, 3 * b->kinds) : 0;
+        if (r && grows(t, t + 1)) bloodrouge_close(*core);
+        if (!r || grows(t, t + 1)) *core = 0;
+        fine = r != 0;
         b->results[i] = r == 2;
     }
-    int code = *core ? 0 : (int)bloodrouge_last_trap_code();
+    int code = fine ? 0 : (int)bloodrouge_last_trap_code();
     pthread_mutex_lock(&b->lock);
-    if (*core) atomic_store(&b->done[k], 1);
+    if (fine) atomic_store(&b->done[k], 1);
     else atomic_store(&b->failed, code ? code : -1);
     pthread_cond_signal(&b->news);
     pthread_mutex_unlock(&b->lock);
-    return *core != 0;
+    return fine;
 }
 
 static void *helper(void *batch) {
@@ -276,7 +307,7 @@ static PyObject *gather(Scorer *s, Batch *b) {
             more_helpers(b, busy < pays ? busy : pays - 1);
         }
     }
-    give_back(s, core);
+    give_back(s, core, 0);
     return out;
 }
 
@@ -340,7 +371,7 @@ static PyObject *Scorer_score_ids(Scorer *s, PyObject *args) {
 #define NUMBERS(i) (const uint32_t *)at[i], n[i] / 4
     uint32_t r = core ? bloodrouge_ids(core, s->codes, s->kinds, size, NUMBERS(0), NUMBERS(1), NUMBERS(2), NUMBERS(3), v, 3 * s->kinds) : 0;
     if (!r) return trapped();
-    give_back(s, core);
+    give_back(s, core, (double)n[0] * n[2] > 4e9);
     return answer(s, v, r == 2);
 }
 
@@ -356,7 +387,7 @@ static PyObject *Scorer_words(Scorer *s, PyObject *text) {
     else {
         uint64_t core = take(s), n = core ? bloodrouge_words(core, bytes(&t), t.size, room, t.size + 1) : 0;
         if (n) {
-            give_back(s, core);
+            give_back(s, core, t.size > 1 << 22);
             out = PyUnicode_FromStringAndSize((char *)room, n - 1);
         } else trapped();
     }
@@ -367,11 +398,11 @@ static PyObject *Scorer_words(Scorer *s, PyObject *text) {
 
 static PyObject *Scorer_new(PyTypeObject *type, PyObject *args, PyObject *kw) {
     (void)kw;
-    PyObject *names, *score, *tokenizer = Py_None, *split = Py_None;
+    PyObject *names, *score, *tokenizer = Py_None, *split = Py_None, *parts = NULL;
     const char *codes;
     Py_ssize_t kinds;
     int stemmer;
-    if (!PyArg_ParseTuple(args, "O!y#pO!|OO", &PyTuple_Type, &names, &codes, &kinds, &stemmer, &PyType_Type, &score, &tokenizer, &split)) return NULL;
+    if (!PyArg_ParseTuple(args, "O!y#pO!|OOO!", &PyTuple_Type, &names, &codes, &kinds, &stemmer, &PyType_Type, &score, &tokenizer, &split, &PyTuple_Type, &parts)) return NULL;
     Scorer *s = NULL;
     if (kinds > KINDS || kinds != PyTuple_Size(names) || !PyType_IsSubtype((PyTypeObject *)score, &PyTuple_Type)) PyErr_SetString(PyExc_ValueError, "names, codes and a kind of tuple");
     else s = (Scorer *)((allocfunc)PyType_GetSlot(type, Py_tp_alloc))(type, 0);
@@ -383,8 +414,19 @@ static PyObject *Scorer_new(PyTypeObject *type, PyObject *args, PyObject *kw) {
         s->tokenizer = Py_NewRef(tokenizer);
         s->split = Py_NewRef(split);
         s->score = (PyTypeObject *)Py_NewRef(score);
-        s->make = (allocfunc)PyType_GetSlot(s->score, Py_tp_alloc);
+        s->make = (newfunc)PyType_GetSlot(&PyTuple_Type, Py_tp_new);
         s->zero = PyLong_FromLong(0);
+        s->parts = parts ? Py_NewRef(parts) : PyTuple_New(0);
+        s->name = PyUnicode_InternFromString("tokenize");
+        for (int i = 0; parts && i < PARTS; i++) {
+            PyObject *part = PyTuple_GetItem(parts, i);
+            if (!part || !PyArg_ParseTuple(part, "O!OO", &PyDict_Type, &s->part[i].at, &s->part[i].name, &s->part[i].was)) {
+                Py_DECREF(s);
+                return NULL;
+            }
+        }
+        if (s->name && parts) s->tokenize = PyObject_GetAttr((PyObject *)Py_TYPE(tokenizer), s->name);
+        if (!s->zero || !s->parts || !s->name || (parts && !s->tokenize)) Py_CLEAR(s);
     }
     return (PyObject *)s;
 }
@@ -395,6 +437,8 @@ static int Scorer_traverse(Scorer *s, visitproc visit, void *arg) {
     Py_VISIT(s->names);
     Py_VISIT(s->tokenizer);
     Py_VISIT(s->split);
+    Py_VISIT(s->parts);
+    Py_VISIT(s->tokenize);
     Py_VISIT(s->score);
     return 0;
 }
@@ -402,6 +446,8 @@ static int Scorer_traverse(Scorer *s, visitproc visit, void *arg) {
 static int Scorer_clear(Scorer *s) {
     Py_CLEAR(s->tokenizer);
     Py_CLEAR(s->split);
+    Py_CLEAR(s->parts);
+    Py_CLEAR(s->tokenize);
     return 0;
 }
 
@@ -412,6 +458,9 @@ static void Scorer_dealloc(Scorer *s) {
     Py_XDECREF(s->names);
     Py_XDECREF(s->tokenizer);
     Py_XDECREF(s->split);
+    Py_XDECREF(s->parts);
+    Py_XDECREF(s->name);
+    Py_XDECREF(s->tokenize);
     Py_XDECREF(s->score);
     Py_XDECREF(s->zero);
     ((freefunc)PyType_GetSlot(type, Py_tp_free))(s);

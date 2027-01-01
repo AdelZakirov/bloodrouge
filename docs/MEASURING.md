@@ -103,3 +103,6 @@ Python 3.12, one thread: the same pairs, `score` in a loop, building the diction
     is enough left to do: batches of a few dozen pairs were slower than `score` in a loop.
   - rouge-score-rs is the wheel from PyPI, built for any x86-64. What a build for newer processors gives it is in the
     native tables, where the fastest build counts.
+  - The run that began at 18:40 was stopped and does not count: a hunt for bugs had run out of memory beside it, and it found
+    two bugs. Scores are now made by `tuple.__new__` (Python 3.14 found no score in a set before), and each call asks whether
+    the default tokenizer still has its own parts. Tried before the run: 0.03 µs a pair more in a batch and 0.12 in a loop.

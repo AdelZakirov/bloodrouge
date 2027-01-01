@@ -18,6 +18,11 @@ class Package:
         self.scorer, self.scoring, self.tokenize, self.tokenizers = p.rouge_scorer, p.scoring, p.tokenize, p.tokenizers
 
 
+class Cutter:
+    def stem(self, word):
+        return word[:3]
+
+
 def cases():
     """Names and functions of a package."""
     for types in (ALL, tuple(ALL), [], ["rougeLsum"], ["rougeL", "rougeL"], ["rouge0"], ["rouge10"], ["rouge"], ["rouge1", "nonsense"], ["rouge1\n"], [b"rouge1"], [b"rougeL"],
@@ -141,6 +146,54 @@ def cases():
         return out + [s.score("running", "runs"), s.score("running", "runs")]
 
     yield "settings changed on the way", changed
+
+    # old code for other languages often puts its own parts into the tokenizer instead of giving one
+    words = re.compile(r"[^\w]+"), re.compile(r"^\w+$")
+    patches = {
+        "the scorer's tokenizer": lambda p, s: [(s._tokenizer, "tokenize", lambda t: t.lower().split())],
+        "the class": lambda p, s: [(p.tokenizers.DefaultTokenizer, "tokenize", lambda self, t: t.lower().split())],
+        "the function": lambda p, s: [(p.tokenize, "tokenize", lambda t, stemmer: t.lower().split())],
+        "the patterns": lambda p, s: [(p.tokenize, "NON_ALPHANUM_RE", words[0]), (p.tokenize, "VALID_TOKEN_RE", words[1])],
+        "the first pattern": lambda p, s: [(p.tokenize, "NON_ALPHANUM_RE", re.compile("[^a-z]+"))],
+        "the second pattern": lambda p, s: [(p.tokenize, "SPACES_RE", re.compile("[ e]+"))],
+        "the third pattern": lambda p, s: [(p.tokenize, "VALID_TOKEN_RE", re.compile("^[a-m]+"))],
+        "another stemmer": lambda p, s: [(s._tokenizer, "_stemmer", Cutter())],
+        "no stemmer": lambda p, s: [(s._tokenizer, "_stemmer", None)],
+    }
+    texts = [(FOX, LOG), ("Привет, мир 7", "Привет всем 7"), ("running dogs", "runs dog")]
+
+    def patched(p, patch, stem):
+        s = p.scorer.RougeScorer(ALL, use_stemmer=stem)
+        every = lambda: [[s.score(*t) for t in texts], [s._tokenizer.tokenize(t[0]) for t in texts],
+                         s.score_batch(*zip(*texts)) if hasattr(s, "score_batch") else [s.score(*t) for t in texts]]
+        out, before = [every()], []
+        for at, name, new in patch(p, s):
+            before.append((at, name, vars(at).get(name)))
+            setattr(at, name, new)
+        try:
+            out.append(every())
+        finally:
+            for at, name, old in before:
+                if old is None and name == "tokenize":
+                    delattr(at, name)
+                else:
+                    setattr(at, name, old)
+        return out + [every()]
+
+    for name, patch in patches.items():
+        for stem in (False, True):
+            yield f"replaced: {name}, {stem}", lambda p, f=patch, s=stem: patched(p, f, s)
+
+    for word in ("running", "run", "ies", "a", "", "Running", "caféing", "приветствие", "x-rays"):
+        yield f"the stem of {word}", lambda p, w=word: p.tokenizers.DefaultTokenizer(True)._stemmer.stem(w)
+
+    def hashes(p, types):
+        for x in p.scorer.RougeScorer(types).score(FOX, LOG).values():
+            same = p.scoring.Score(*x)
+            yield hash(x) == hash(same) == hash(tuple(x)), x in {same}, same in {x: 1}, x == same, type(x) is type(same), gc.is_tracked(x)
+
+    yield "scores in sets", lambda p: [*hashes(p, ALL)]
+    yield "scores of nothing in sets", lambda p: [hash(x) == hash((0, 0, 0)) for x in p.scorer.RougeScorer(ALL).score("", "").values()]
     yield "a derived str", lambda p: p.scorer.RougeScorer(["rouge1", "rougeL"]).score(Shouting(FOX), LOG)
 
     def aggregate(p, rows, seed=7, make=None, **k):
