@@ -110,12 +110,13 @@ def main():
     scorer.score_batch(TEXTS * 20, TEXTS[::-1] * 20, threads=2)
     times = int(20 * 3 / (time.monotonic() - start)) + 1  # for about three seconds
     targets, predictions = tuple(TEXTS * times), tuple(TEXTS[::-1] * times)
-    before, long = size(), " ".join("w%d" % random.randrange(20000) for _ in range(60000))
-    scorer.score(long, long + "\nthe end")
-    scorer.score_batch([long], [long + "\nthe end"])
-    kept = size() - before
-    print(f"two texts of {len(long)} letters: {kept} KiB kept")
-    assert kept < 64 << 10
+    long = " ".join("w%d" % random.randrange(20000) for _ in range(60000))
+    for name, f in ("score_batch", lambda a, b: scorer.score_batch([a], [b])), ("score", scorer.score):
+        before = size()
+        f(long, long + "\nthe end")
+        kept = size() - before
+        print(f"{name} of two texts of {len(long)} letters: {kept} KiB kept")
+        assert kept < 64 << 10
 
     for wrong, said in ((lambda: scorer.score_batch("a", ["b"]), "targets: a list"), (lambda: scorer.score_batch(["a"], b"b"), "predictions: a list"),
                         (lambda: scorer.score_batch(["a"], ["b"], threads="4"), "threads: a whole"), (lambda: scorer.score_batch(["a"], ["b"], threads=1.5), "threads: a whole"),

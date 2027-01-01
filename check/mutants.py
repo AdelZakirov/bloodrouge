@@ -41,6 +41,7 @@ FAULTS = [
     ("other parts not seen in a batch", "python/bloodrouge/tokenizers.py", "any(at.get(name) is not was for at, name, was in found)", "False"),
     ("other patterns not seen by the tokenizer alone", "python/bloodrouge/tokenizers.py", "all(at.get(name) is was for at, name, was in _ORIGINALS)", "True"),
     ("the tables for a long text kept", "python/core.c", "if (s->core || grown)", "if (s->core)"),
+    ("the same in a batch", "python/core.c", "        if (r && grows(t, t + 1)) bloodrouge_close(*core);\n        if (!r || grows(t, t + 1)) *core = 0;", "        if (!r) *core = 0;"),
     ("garbage collection left off", "python/core.c", "if (collecting) PyGC_Enable();", ""),
     ("sentences numbered where the mark of the last word is", "core/lcs.blood", "places[n] = k << 32 | j", "places[n] = k << 40 | j"),
     ("Ctrl-C in a batch not heard", "python/core.c", "PyErr_CheckSignals() < 0", "0"),
