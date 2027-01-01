@@ -26,8 +26,8 @@ pub struct Bits {
     pub found: Vec<u64>
 }
 
-/// The place of a word is one number: the sentence from bit 40 on, below it where the word stands. So no two words of
-/// different sentences are neighbours. The top bit marks the last word of a sentence.
+/// The place of a word is one number: the sentence from bit 32 on, below it where the word stands. Texts are shorter
+/// than 4 GiB, so both fit. No two words of different sentences are neighbours. The top bit marks the last word of a sentence.
 const LAST: u64 = 0x8000000000000000
 
 pub fn Bits.new() -> Bits { Bits { masks: [], more: [], columns: [], carry: [], known: [], places: [], count: 0, masks_here: [], places_here: [], found: [] } }
@@ -54,7 +54,7 @@ pub fn Bits.start(mut b: Bits, size: u32, can: [u32], ends: [u32]) {
         for j in from..to {
             let w = can[j]
             known[n] = w
-            places[n] = k << 40 | j
+            places[n] = k << 32 | j
             n += if w != 0 { 1u64 } else { 0u64 }
         }
         if n > before && places[n - 1] & 0xffffffff == to - 1 { places[n - 1] |= LAST }
@@ -162,7 +162,7 @@ fn short(masks: [u64], known: [u32], places: [u64], mut same: [u64], mut where: 
     for k in 0..n {
         let m = same[k]
         // another sentence starts anew
-        if (where[k] ^ before) << 1 >> 41 != 0 { v = std.u64.MAX }
+        if (where[k] ^ before) << 1 >> 33 != 0 { v = std.u64.MAX }
         before = where[k]
         v = (v + (v & m)) | v & ~m
         columns[k] = v
@@ -174,7 +174,7 @@ fn short(masks: [u64], known: [u32], places: [u64], mut same: [u64], mut where: 
         n -= 1
         let m = same[n]
         let p = where[n] & ~LAST
-        if (p ^ next) >> 40 != 0 { below = first_bits(rows) }
+        if (p ^ next) >> 32 != 0 { below = first_bits(rows) }
         // up to the next row where the words are the same or the way goes left
         let here = if p != where[n] || p + 1 == next { m } else { 0 }
         next = p

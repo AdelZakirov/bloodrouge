@@ -37,7 +37,7 @@ def main():
     cells = [(s, stem) for s in SETS for stem in ("no", "yes")]
     out = [HEAD]
 
-    out.append("## What the language gives and what the algorithms give\n\nNative programs, one thread, µs a pair for rouge1, rouge2, rougeL and rougeLsum together; less is better.\n")
+    out.append("## From the direct port to the package\n\nNative programs, one thread, µs a pair for rouge1, rouge2, rougeL and rougeLsum together; less is better. The two direct ports are ours:\nGoogle's code step by step, a string for each word and hash maps of strings, in Blood and in Rust. They compare these two programs, not\nall that can be written in either language: rougers is Rust too, made to be fast, and is faster than both.\n")
     steps = ["direct", "rust-direct", "rougers", "bits", "cold", "fast"]
     rows = []
     for s, stem in cells:
@@ -68,7 +68,7 @@ def main():
         rows.append([name(s)] + [f"{v:.2f}" for v in t.values()] + [times(t[p] / t["bloodrouge"]) for p in ("fast_rouge", "rouge_score_rs")])
     out.append(table(["set", "rouge-rust", "rouge-score-rs", "bloodrouge", "against rouge-rust", "against rouge-score-rs"], rows))
 
-    out.append("\n`score_batch` of 20,000 pairs, µs a pair, by threads. One thread makes the Python objects of the answer, in both packages.\n")
+    out.append("\n`score_batch` of 20,000 pairs (the 2,000 ten times), µs a pair, by threads. One thread makes the Python objects of the answer, in both packages.\n")
     rows = []
     for s, stem in cells:
         row = [name(s), stem]
@@ -98,8 +98,8 @@ HEAD = """# Results
 Made by `bench/tables.py` from `results/`; the rules are in [MEASURING.md](MEASURING.md). i7-13700, one fast core where not said
 otherwise. The texts are real: 2,000 pairs from each of the three test sets that rougers was measured on, chosen and cut by its
 rule (`bench/real.py`; words in the reference and the prediction: XSum 21 and 20, CNN/DailyMail 55 and 76, PubMed 205 and 150).
-Its own published times are from another machine. Of each rival the fastest build counts. Every score of every native run had
-the bits of rouge-score's.
+Its own published times are from another machine. Of each rival the fastest build counts. In the first turn of every
+cell the scores of every native program and build were compared with those of rouge-score, and had the same bits.
 """
 
 if __name__ == "__main__":

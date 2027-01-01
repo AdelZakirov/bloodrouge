@@ -34,7 +34,8 @@ stemming in brackets.
 | PubMed | 4771 (7274) | 254 (331) | 54.4 (90.3) | **5.46 (7.60)** |
 
 The texts are 2,000 real pairs from each test set, the processor is an i7-13700. `rouge-score-rs` is the Python package of
-the Rust crate `rougers` and the fastest other package we know of: bloodrouge is 4.4 to 12 times as fast here.
+the Rust crate `rougers` and the fastest other package we know of: bloodrouge is 4.4 to 12 times as fast here. Each package is measured as PyPI has it;
+bloodrouge needs a processor with AVX2, the others do not.
 
 The lead is smaller in two cases. Without rougeLsum and without stemming it is 3.3 to 4.1 times. With `score_batch` on 24
 threads it is 3.2 to 8 times, because one thread has to make all the Python objects of the answer. By default `score_batch` uses every processor; on short texts 8 threads do as well as 24 or
@@ -75,19 +76,22 @@ You need Python 3.10 or later and one of these:
   one the import fails with an `ImportError` that says so.
 - macOS 15 or later on Apple silicon. The scores are checked there, but we have not measured the speed.
 
-There is no wheel for Windows, Intel Macs or Linux on ARM yet.
+There is no wheel yet for Windows, Intel Macs, Linux on ARM, Alpine or the free-threaded build of Python.
+
+Libraries that import `rouge_score` themselves, such as Hugging Face `evaluate`, go on using it.
 
 A few things differ from `rouge-score`:
 
 - The command-line tools (`rouge.py`, `io.py`, `create_pyrouge_files.py`) are missing.
 - A text of 4 GiB or more raises an `OverflowError`.
+- A scorer keeps its working memory for the next call, several times the size of the largest text it has seen.
 - The message "Using default tokenizer." is not logged.
 - The private attribute `_stemmer` of `DefaultTokenizer` is not an NLTK stemmer.
 
 ## Why it is fast
 
-Most of the gain comes from better algorithms. We first ported Google's code to Blood step by step. That port takes 117 µs for
-a PubMed pair without the Python layer; the finished core takes 5. The same step-by-step port in Rust takes 144.
+Most of the gain comes from better algorithms. We first ported Google's code to Blood step by step. Without the Python layer
+that port takes 117 µs for a PubMed pair, the tuned Rust of `rougers` 52, and our finished core 5.
 
 - Longest common subsequences are computed 64 table cells at a time (Hyyrö, 2004). Summary-level ROUGE-L also has to know
   which words are in the subsequence, and when several answers are possible, which one Google's code picks. One bit for each

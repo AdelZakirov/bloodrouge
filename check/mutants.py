@@ -31,12 +31,16 @@ FAULTS = [
     ("types changed on the way not seen", "python/bloodrouge/rouge_scorer.py", "if key != self._core_key:", "if self._core_key is None:"),
     ("words between two common ones not seen", "core/lcs.blood", "if p != where[n] || p + 1 == next { m } else { 0 }", "m"),
     ("the last word of a sentence not marked", "core/lcs.blood", "{ places[n - 1] |= LAST }", "{}"),
-    ("no new column for a new sentence", "core/lcs.blood", "<< 1 >> 41 != 0 { v = std.u64.MAX }", "<< 1 >> 41 != 0 { v = v }"),
+    ("no new column for a new sentence", "core/lcs.blood", "<< 1 >> 33 != 0 { v = std.u64.MAX }", "<< 1 >> 33 != 0 { v = v }"),
     ("no carry from one half of 128 rows to the other", "core/lcs.blood", "w.carrying_add(w & m, over)", "w.carrying_add(w & m, false)"),
     ("more words in a block than there is room for at first", "core/scan.blood", "while k < 24 || k < more {", "while k < 24 {"),
     ("a number taken for that of the type before", "python/core.c", "these != ints || memcmp(v + k, v + k - 3, sizeof(double))", "these != ints || memcmp(v + k, v + k - 3, 1)"),
     ("settings changed on the way not seen", "python/core.c", "if (tokenizer != s->tokenizer || split != s->split) return 0;", ""),
     ("garbage collection left off", "python/core.c", "if (collecting) PyGC_Enable();", ""),
+    ("sentences numbered where the mark of the last word is", "core/lcs.blood", "places[n] = k << 32 | j", "places[n] = (k & 0x7fffff) << 32 | j"),
+    ("Ctrl-C in a batch not heard", "python/core.c", "PyErr_CheckSignals() < 0", "0"),
+    ("a cycle through the scorer not seen", "python/core.c", "Py_VISIT(s->tokenizer);", ""),
+    ("the processors counted in a way macOS has not", "python/bloodrouge/rouge_scorer.py", "except AttributeError:", "except KeyError:"),
     ("the last of the highest F1", "python/bloodrouge/rouge_scorer.py", "index = max(range(len(score_dicts)),", "index = max(reversed(range(len(score_dicts))),"),
 ]
 

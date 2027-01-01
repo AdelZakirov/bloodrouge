@@ -9,6 +9,7 @@
 #include "bloodrouge.h"
 
 #define KINDS 64  // more types than that are left to the Python path
+#define LONG 100000  // from so many bytes on a pair takes long enough to let other threads of Python run
 
 typedef struct {
     PyObject_HEAD
@@ -23,9 +24,14 @@ typedef struct {
     PyObject *zero;
 } Scorer;
 
-static PyObject *trapped(void) {
-    return PyErr_Format(PyExc_RuntimeError, "bloodrouge: the core stopped (trap %d); please report this", (int)bloodrouge_last_trap_code());
+#define NO_MEMORY 7  // the code of Blood's trap for that
+
+static PyObject *stopped(int code) {
+    if (code == NO_MEMORY) return PyErr_NoMemory();
+    return PyErr_Format(PyExc_RuntimeError, "bloodrouge: the core stopped (trap %d); please report this", code);
 }
+
+static PyObject *trapped(void) { return stopped((int)bloodrouge_last_trap_code()); }
 
 // Tells the core of a thread that Python made, so that it can give its memory back when the thread ends.
 static void entered(void) {
@@ -34,18 +40,19 @@ static void entered(void) {
     known = 1;
 }
 
-static int opened(Scorer *s) {
+// The scorer's core, or a new one if another thread has it; 0 if there is no memory. Who takes it gives it back, but not
+// after a trap, for then its tables may be half written.
+static uint64_t take(Scorer *s) {
     entered();
-    if (s->core == 0) s->core = bloodrouge_open(s->stemmer);
-    if (s->core == 0) trapped();
-    return s->core != 0;
+    uint64_t core = s->core;
+    s->core = 0;
+    return core ? core : bloodrouge_open(s->stemmer);
 }
 
-// After a trap the core's tables may be half written: the next call gets new ones.
-static PyObject *broken(Scorer *s) {
-    trapped();
-    s->core = 0;
-    return NULL;
+static void give_back(Scorer *s, uint64_t core) {
+    if (!core) return;
+    if (s->core) bloodrouge_close(core);
+    else s->core = core;
 }
 
 typedef struct {
@@ -141,11 +148,19 @@ static PyObject *Scorer_score(Scorer *s, PyObject *const *args, Py_ssize_t n) {
         Py_RETURN_NONE;
     }
     PyObject *out = NULL;
-    if (opened(s)) {
-        double v[3 * KINDS];
-        uint32_t r = bloodrouge_score(s->core, s->codes, s->kinds, bytes(&t), t.size, bytes(&p), p.size, v, 3 * s->kinds);
-        out = r ? answer(s, v, r == 2) : broken(s);
+    uint64_t core = take(s);
+    double v[3 * KINDS];
+    uint32_t r = 0;
+    if (core && t.size + p.size < LONG) r = bloodrouge_score(core, s->codes, s->kinds, bytes(&t), t.size, bytes(&p), p.size, v, 3 * s->kinds);
+    else if (core) {
+        Py_BEGIN_ALLOW_THREADS
+        r = bloodrouge_score(core, s->codes, s->kinds, bytes(&t), t.size, bytes(&p), p.size, v, 3 * s->kinds);
+        Py_END_ALLOW_THREADS
     }
+    if (r) {
+        give_back(s, core);
+        out = answer(s, v, r == 2);
+    } else trapped();
     Py_XDECREF(t.hold);
     Py_XDECREF(p.hold);
     return out;
@@ -159,7 +174,7 @@ typedef struct {
     double *values;
     uint8_t *results;
     atomic_llong next;
-    atomic_int failed;
+    atomic_int failed;  // the code of the trap, or -1 if the batch is given up
     // the helpers, from 1 on; 0 is the thread that makes the answers
     pthread_t *ids;
     Py_ssize_t threads, started;
@@ -182,9 +197,10 @@ static int next_step(Batch *b, uint64_t *core) {
         if (!r) *core = 0;
         b->results[i] = r == 2;
     }
+    int code = *core ? 0 : (int)bloodrouge_last_trap_code();
     pthread_mutex_lock(&b->lock);
     if (*core) atomic_store(&b->done[k], 1);
-    else atomic_store(&b->failed, 1);
+    else atomic_store(&b->failed, code ? code : -1);
     pthread_cond_signal(&b->news);
     pthread_mutex_unlock(&b->lock);
     return *core != 0;
@@ -222,25 +238,31 @@ static double seconds(void) {
 // Makes the answers of the steps in turn, while other threads score the later ones. Only one thread can make answers, and
 // it has a core of its own only if there are no more helpers than it takes to keep it busy. So helpers are started as
 // they are needed: some after the first step, which shows how long scoring takes and how long the answers, and some more
-// whenever there is nothing to do but to wait for them.
+// whenever there is nothing to do but to wait for them. Each must have HELPER_PAYS seconds of scoring left to do, for to start
+// one and to make its tables takes time too.
+#define HELPER_PAYS 2e-4
 static PyObject *gather(Scorer *s, Batch *b) {
     PyObject *out = PyList_New(b->pairs);
-    uint64_t core = bloodrouge_open(b->stemmer);
-    double start = seconds(), scored = start;
+    uint64_t core = take(s);
+    double start = seconds(), scored = start, a_step = 0;
     for (Py_ssize_t k = 0; out && k < b->steps; k++) {
         if (!atomic_load(&b->done[k])) {
             int fine;
-            if (k) more_helpers(b, 1);
+            if (k && (b->steps - k) * a_step > HELPER_PAYS * b->started) more_helpers(b, 1);
             Py_BEGIN_ALLOW_THREADS
             fine = wait_for(b, k, &core);
             Py_END_ALLOW_THREADS
             if (!fine) {
-                PyErr_SetString(PyExc_RuntimeError, "bloodrouge: the core stopped in a batch; please report this");
+                stopped(atomic_load(&b->failed));
                 Py_CLEAR(out);
                 break;
             }
         }
         if (!k) scored = seconds();
+        if (PyErr_CheckSignals() < 0) {
+            Py_CLEAR(out);
+            break;
+        }
         // no cycle can come to be here, so looking for some amid so many new objects would be in vain
         int collecting = PyGC_Disable();
         for (Py_ssize_t i = k * b->step; out && i < b->pairs && i < (k + 1) * b->step; i++) {
@@ -248,9 +270,13 @@ static PyObject *gather(Scorer *s, Batch *b) {
             if (!d || PyList_SetItem(out, i, d) < 0) Py_CLEAR(out);
         }
         if (collecting) PyGC_Enable();
-        if (!k) more_helpers(b, 1 + ((scored - start) / (seconds() - scored + 1e-9)) / 2);
+        if (!k) {
+            a_step = scored - start;
+            double busy = 1 + a_step / (seconds() - scored + 1e-9) / 2, pays = (b->steps - 1) * a_step / HELPER_PAYS;
+            more_helpers(b, busy < pays ? busy : pays - 1);
+        }
     }
-    if (core) bloodrouge_close(core);
+    give_back(s, core);
     return out;
 }
 
@@ -287,9 +313,9 @@ static PyObject *Scorer_score_batch(Scorer *s, PyObject *args) {
     b.ids = ids;
     b.threads = threads;
     b.started = 1;
-    // this thread scores too, with a scorer of its own, for another Python thread may be using this one
+    // this thread scores too
     out = gather(s, &b);
-    if (!out) atomic_store(&b.failed, 1);
+    if (!out) atomic_store(&b.failed, -1);
     Py_BEGIN_ALLOW_THREADS
     for (Py_ssize_t i = 1; i < b.started; i++) pthread_join(ids[i], NULL);
     Py_END_ALLOW_THREADS
@@ -309,11 +335,13 @@ static PyObject *Scorer_score_ids(Scorer *s, PyObject *args) {
     Py_ssize_t n[4];
     unsigned int size;
     if (!PyArg_ParseTuple(args, "Iy#y#y#y#", &size, at, n, at + 1, n + 1, at + 2, n + 2, at + 3, n + 3)) return NULL;
-    if (!opened(s)) return NULL;
+    uint64_t core = take(s);
     double v[3 * KINDS];
 #define NUMBERS(i) (const uint32_t *)at[i], n[i] / 4
-    uint32_t r = bloodrouge_ids(s->core, s->codes, s->kinds, size, NUMBERS(0), NUMBERS(1), NUMBERS(2), NUMBERS(3), v, 3 * s->kinds);
-    return r ? answer(s, v, r == 2) : broken(s);
+    uint32_t r = core ? bloodrouge_ids(core, s->codes, s->kinds, size, NUMBERS(0), NUMBERS(1), NUMBERS(2), NUMBERS(3), v, 3 * s->kinds) : 0;
+    if (!r) return trapped();
+    give_back(s, core);
+    return answer(s, v, r == 2);
 }
 
 // words(text): the words of a str as they are compared, in one str with a space after each.
@@ -325,9 +353,12 @@ static PyObject *Scorer_words(Scorer *s, PyObject *text) {
     PyObject *out = NULL;
     uint8_t *room = malloc(t.size + 1);
     if (!room) PyErr_NoMemory();
-    else if (opened(s)) {
-        uint64_t n = bloodrouge_words(s->core, bytes(&t), t.size, room, t.size + 1);
-        out = n ? PyUnicode_FromStringAndSize((char *)room, n - 1) : broken(s);
+    else {
+        uint64_t core = take(s), n = core ? bloodrouge_words(core, bytes(&t), t.size, room, t.size + 1) : 0;
+        if (n) {
+            give_back(s, core);
+            out = PyUnicode_FromStringAndSize((char *)room, n - 1);
+        } else trapped();
     }
     free(room);
     Py_XDECREF(t.hold);
@@ -358,8 +389,25 @@ static PyObject *Scorer_new(PyTypeObject *type, PyObject *args, PyObject *kw) {
     return (PyObject *)s;
 }
 
+// A tokenizer may hold the scorer that holds it.
+static int Scorer_traverse(Scorer *s, visitproc visit, void *arg) {
+    Py_VISIT(Py_TYPE(s));
+    Py_VISIT(s->names);
+    Py_VISIT(s->tokenizer);
+    Py_VISIT(s->split);
+    Py_VISIT(s->score);
+    return 0;
+}
+
+static int Scorer_clear(Scorer *s) {
+    Py_CLEAR(s->tokenizer);
+    Py_CLEAR(s->split);
+    return 0;
+}
+
 static void Scorer_dealloc(Scorer *s) {
     PyTypeObject *type = Py_TYPE(s);
+    PyObject_GC_UnTrack(s);
     if (s->core) bloodrouge_close(s->core);
     Py_XDECREF(s->names);
     Py_XDECREF(s->tokenizer);
@@ -393,8 +441,8 @@ static PyMethodDef scorer_methods[] = {
     {"words", (PyCFunction)Scorer_words, METH_O, NULL},
     {0},
 };
-static PyType_Slot scorer_slots[] = {{Py_tp_new, Scorer_new}, {Py_tp_dealloc, Scorer_dealloc}, {Py_tp_methods, scorer_methods}, {0}};
-static PyType_Spec scorer_spec = {"bloodrouge._core.Scorer", sizeof(Scorer), 0, Py_TPFLAGS_DEFAULT, scorer_slots};
+static PyType_Slot scorer_slots[] = {{Py_tp_new, Scorer_new}, {Py_tp_dealloc, Scorer_dealloc}, {Py_tp_traverse, Scorer_traverse}, {Py_tp_clear, Scorer_clear}, {Py_tp_methods, scorer_methods}, {0}};
+static PyType_Spec scorer_spec = {"bloodrouge._core.Scorer", sizeof(Scorer), 0, Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC, scorer_slots};
 
 static int start(PyObject *m) {
 #ifdef __x86_64__

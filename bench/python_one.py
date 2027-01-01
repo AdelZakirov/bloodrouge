@@ -76,9 +76,6 @@ elif what == "bootstrap":
     out = {"us": rounds(aggregate, 1) * 1e6}
 else:
     targets, predictions = read(path)
-    if package in ("rouge_score", "rapidrouge"):
-        # the slow ones: enough of the same pairs for a second a round
-        targets, predictions = targets[:400], predictions[:400]
     s = scorer()
     if what == "batch":
         more = {"threads": threads} if package == "bloodrouge" else {}

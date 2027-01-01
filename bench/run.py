@@ -68,10 +68,10 @@ def main():
                 cells = {}
                 for turn in range(a.turns):
                     for p, label, c in runs[turn % len(runs):] + runs[:turn % len(runs)]:
-                        check = ["--out", "/work/run.bin"] if turn == 0 and types == ALL else []
+                        check = ["--out", "/work/run.bin"] if turn == 0 else []
                         loads.append(load())
                         r = run([*c, f"/work/data/{s}.pairs", "--types", types, *flag, *check])
-                        if check and (WORK / "run.bin").read_bytes() != (WORK / f"ref/{s}{''.join(flag)}.bin").read_bytes():
+                        if check and (WORK / "run.bin").read_bytes() != (WORK / f"ref/{s}{''.join(flag)}{'' if types == ALL else '.' + types}.bin").read_bytes():
                             sys.exit(f"{p} {label} {s} {stem}: other scores than rouge-score")
                         cells.setdefault((p, label), []).append(r["ns_per_pair"])
                 for (p, label), v in cells.items():

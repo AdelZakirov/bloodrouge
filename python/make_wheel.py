@@ -87,7 +87,6 @@ def main():
     version = re.search(r'__version__ = "(.+)"', (ROOT / "python/bloodrouge/__init__.py").read_text())[1]
     info = f"bloodrouge-{version}.dist-info"
     files = {f"bloodrouge/{p.name}": p.read_bytes() for p in sorted((ROOT / "python/bloodrouge").glob("*.py"))}
-    files["bloodrouge/py.typed"] = b""
     with tempfile.TemporaryDirectory() as tmp:
         files["bloodrouge/_core.abi3.so"] = build(Path(tmp)).read_bytes()
     files[f"{info}/METADATA"] = (METADATA.format(version=version, home=HOME) + re.sub(r"\]\((?!http)", f"]({HOME}/blob/v{version}/", (ROOT / "README.md").read_text())).encode()
@@ -111,7 +110,7 @@ METADATA = """\
 Metadata-Version: 2.4
 Name: bloodrouge
 Version: {version}
-Summary: ROUGE with exactly the scores of Google's rouge-score, several times faster; the core is written in Blood
+Summary: A fast replacement for Google's rouge-score: the same ROUGE scores to the last bit, one import changed
 Author: Adel Zakirov
 Project-URL: Source, {home}
 Project-URL: Benchmarks, {home}/blob/main/docs/RESULTS.md

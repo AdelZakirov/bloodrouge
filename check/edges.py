@@ -2,7 +2,7 @@
 
     NLTK_DATA=... python check/edges.py
 """
-import copy, gc, pickle, re, sys
+import copy, gc, os, pickle, re, sys
 
 import numpy as np
 import bloodrouge.rouge_scorer, bloodrouge.scoring, bloodrouge.tokenize, bloodrouge.tokenizers
@@ -109,6 +109,17 @@ def cases():
             yield f"a batch of {n} on {threads}", lambda p, m=many, k=threads: batch(p, m, m[::-1], threads=k)
     yield "a batch from generators", lambda p: batch(p, [FOX, LOG, ""], (x for x in [LOG, FOX, LOG])) if p.scorer is not rouge_score.rouge_scorer else batch(p, [FOX, LOG, ""], [LOG, FOX, LOG])
     yield "a batch with derived strs", lambda p: batch(p, [np.str_(FOX), LOG], [LOG, Shouting(FOX)])
+
+    def as_on_macos(p):
+        there = os.__dict__.pop("sched_getaffinity", None)
+        try:
+            return batch(p, [FOX] * 200, [LOG] * 200, threads=None)
+        finally:
+            if there:
+                os.sched_getaffinity = there
+
+    yield "a batch on as many threads as there are", lambda p: batch(p, [FOX] * 200, [LOG] * 200, threads=None)
+    yield "the same where the system has no affinity", as_on_macos
 
     def without_collection(p):
         gc.disable()

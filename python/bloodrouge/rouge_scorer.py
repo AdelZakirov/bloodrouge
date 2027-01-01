@@ -95,7 +95,7 @@ class RougeScorer(scoring.BaseScorer):
         if type(self).score is RougeScorer.score:
             native = self._native()
             if native is not None:
-                threads = threads or int(os.environ.get("BLOODROUGE_THREADS") or 0) or len(os.sched_getaffinity(0))
+                threads = threads or int(os.environ.get("BLOODROUGE_THREADS") or 0) or _processors()
                 scores = native.score_batch(targets, predictions, threads)
                 if scores is None:
                     scores = native.score_batch(tuple(map(_plain, targets)), tuple(map(_plain, predictions)), threads)
@@ -145,6 +145,13 @@ def _plain(text):
     if t is not str and issubclass(t, str) and t.lower is str.lower and t.split is str.split:
         return str.__str__(text)
     return text
+
+
+def _processors():
+    try:
+        return len(os.sched_getaffinity(0))
+    except AttributeError:  # macOS has no such thing
+        return os.cpu_count() or 1
 
 
 def _rank(x):

@@ -95,3 +95,11 @@ Python 3.12, one thread: the same pairs, `score` in a loop, building the diction
   - Builds: the direct port in Blood may use mimalloc too, as the Rust programs may; both Rust programs get one build more, with
     full LTO and without unwinding. As before the fastest build counts.
   - `score_batch`: helper threads are started as they are needed, for on short texts 24 threads were slower than 8.
+- 2027-01-01, written before the fourth run, after a review of the whole project:
+  - rouge-score and rapidrouge are now measured on all 2,000 pairs through Python. Until then it was the first 400, and this
+    was written nowhere; bloodrouge is 2 to 16% faster on those, so its lead came out a little too small.
+  - The scores of the runs of single types are compared with rouge-score's too, not only those of the four types together.
+  - `score_batch` keeps the tables of the scorer instead of making new ones at each call, and starts helpers only if there
+    is enough left to do: batches of a few dozen pairs were slower than `score` in a loop.
+  - rouge-score-rs is the wheel from PyPI, built for any x86-64. What a build for newer processors gives it is in the
+    native tables, where the fastest build counts.
