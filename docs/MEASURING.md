@@ -56,3 +56,10 @@ Python 3.12, one thread: the same pairs, `score` in a loop, building the diction
 - A difference below 5% is a draw.
 - A run counts only if the bits of every score are those of rouge-score 0.1.2.
 - Everything is published, lost cells included.
+
+## Changes after the rules were written
+
+- 2027-01-01, before any run that counts: the Rust direct port got a fourth build, with a faster hash function, so that
+  the comparison of the two languages is not one of two hash functions.
+- 2027-01-01, before any run that counts: BloodROUGE is measured twice. `fast` is what the package does; `cold` does not
+  remember stems from one pair to the next, as rougers does not either. Without stemming the two are the same.
