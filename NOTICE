@@ -1,0 +1,16 @@
+bloodrouge
+Copyright 2027 Adel Zakirov
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product contains a port to Blood, and changed parts, of rouge-score
+(https://github.com/google-research/google-research/tree/master/rouge),
+Copyright 2022 The rouge_score Authors, licensed under the Apache License 2.0;
+and a port to Blood of the Porter stemmer of NLTK (https://github.com/nltk/nltk),
+Copyright (C) 2001-2026 NLTK Project, licensed under the Apache License 2.0.
+Each file made from one of them says so at its top, and what was changed.
+
+The wheels contain the runtime and parts of the standard library of Blood
+(https://blood-lang.org), Copyright (c) 2026 Anomaly, MIT License (LICENSE-blood.txt),
+with tables made from the Unicode Character Database, Copyright (c) 1991-2026 Unicode, Inc.,
+Unicode License V3 (LICENSE-unicode.txt).

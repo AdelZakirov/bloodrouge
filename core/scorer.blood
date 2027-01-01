@@ -69,6 +69,39 @@ fn Scorer.read(mut s: Scorer, target: [u8], prediction: [u8]) {
     s.bits.start(s.vocabulary.size)
 }
 
+/// Words numbered elsewhere, instead of `read`.
+fn Scorer.take(mut s: Scorer, size: u32, target: [u32], target_ends: [u32], prediction: [u32], prediction_ends: [u32]) {
+    s.vocabulary.size = size
+    s.target = target.to_vec()
+    s.target_ends = target_ends.to_vec()
+    s.prediction = prediction.to_vec()
+    s.prediction_ends = prediction_ends.to_vec()
+    s.bits.start(size)
+}
+
+/// The words of a text as they are compared, each followed by a space, in `out`, which has room for the text and one
+/// byte more. How many bytes that was.
+fn Scorer.spell(mut s: Scorer, text: [u8], mut out: [u8]) -> u64 {
+    s.words.scan(text)
+    s.vocabulary.start(s.words.count)
+    let n: u64 = 0
+    for i in 0..s.words.count {
+        let from = s.words.edges[2 * i].to_u64()
+        let to = s.words.edges[2 * i + 1].to_u64()
+        if s.stemmer && to - from > 3 {
+            let stem = bloodrouge.porter.stem(std.bytes.to_str_ascii(s.words.low.view_of()[from..to]) ?? "")
+            for k in 0..stem.len() { out[n + k] = stem.byte(k) }
+            n += stem.len()
+        } else {
+            for k in from..to { out[n + k - from] = s.words.low[k] }
+            n += to - from
+        }
+        out[n] = ' '
+        n += 1
+    }
+    n
+}
+
 pub fn Scorer.tally(mut s: Scorer, kind: Kind) -> Tally {
     match kind {
         .N { n } => s.common(n),

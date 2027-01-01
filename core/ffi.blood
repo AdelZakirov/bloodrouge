@@ -1,0 +1,86 @@
+namespace bloodrouge.ffi
+
+// What `python/core.c` calls. A scorer lives behind a number; one scorer is used by one thread at a time. Kinds are
+// bytes: 1 to 9 for rouge1 to rouge9, 10 for rougeL, 11 for rougeLsum. Every function returns 0 if something went
+// wrong that should not have, and the C side then asks for the last trap.
+
+@export("bloodrouge_open")
+pub fn open(stemmer: bool) -> u64 { std.hot.box_new_shared(bloodrouge.Scorer.new(stemmer)) }
+
+@export("bloodrouge_close")
+pub fn close(scorer: u64) -> u32 {
+    std.hot.box_drop<bloodrouge.Scorer>(scorer)
+    1
+}
+
+fn kind(code: u8) -> bloodrouge.Kind {
+    match code {
+        10 => .L,
+        11 => .Lsum,
+        n => .N { n: n.to_u64() },
+    }
+}
+
+/// Writes precision, recall and F1 of each kind. 2 if one of the texts has no words, else 1.
+fn give(mut s: bloodrouge.Scorer, kinds: [u8], mut out: [f64]) -> u32 {
+    let empty = false
+    for i in 0..kinds.len() {
+        let t = s.tally(kind(kinds[i]))
+        let score = bloodrouge.Score.of_tally(kind(kinds[i]), t)
+        if kinds[i] >= 10 && (t.target == 0 || t.prediction == 0) { empty = true }
+        out[3 * i] = score.precision
+        out[3 * i + 1] = score.recall
+        out[3 * i + 2] = score.fmeasure
+    }
+    if empty { 2 } else { 1 }
+}
+
+@export("bloodrouge_score")
+pub fn score(scorer: u64, kinds: [u8], target: [u8], prediction: [u8], mut out: [f64]) -> u32 {
+    let s = std.hot.box_take<bloodrouge.Scorer>(scorer)
+    s.read(target, prediction)
+    let r = give(mut s, kinds, mut out)
+    std.hot.box_put(scorer, move s)
+    r
+}
+
+/// The same for words that somebody else found: numbers from 1 to `size` in the target, 0 for a word of the prediction
+/// that the target has not; the ends are those of sentences with words.
+@export("bloodrouge_ids")
+pub fn ids(scorer: u64, kinds: [u8], size: u32, target: [u32], target_ends: [u32], prediction: [u32], prediction_ends: [u32], mut out: [f64]) -> u32 {
+    let s = std.hot.box_take<bloodrouge.Scorer>(scorer)
+    s.take(size, target, target_ends, prediction, prediction_ends)
+    let r = give(mut s, kinds, mut out)
+    std.hot.box_put(scorer, move s)
+    r
+}
+
+/// Writes the words of a text, stems if the scorer has a stemmer, each followed by a space. How many bytes that was, and 1.
+@export("bloodrouge_words")
+pub fn words(scorer: u64, text: [u8], mut out: [u8]) -> u64 {
+    let s = std.hot.box_take<bloodrouge.Scorer>(scorer)
+    let n = s.spell(text, mut out)
+    std.hot.box_put(scorer, move s)
+    n + 1
+}
+
+/// The sums of the three columns of `rows` over the rows `chosen`, `n` of them for each three of `sums`, added in order.
+@overflow(wrap)
+@export("bloodrouge_resample")
+pub fn resample(rows: [f64], chosen: [i64], n: u64, mut sums: [f64]) -> u32 {
+    for k in 0..sums.len() / 3 {
+        let a: f64 = 0.0
+        let b: f64 = 0.0
+        let c: f64 = 0.0
+        for i in k * n..(k + 1) * n {
+            let at = 3 * chosen[i].to_u64()
+            a += rows[at]
+            b += rows[at + 1]
+            c += rows[at + 2]
+        }
+        sums[3 * k] = a
+        sums[3 * k + 1] = b
+        sums[3 * k + 2] = c
+    }
+    1
+}
