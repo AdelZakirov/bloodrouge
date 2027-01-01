@@ -1,10 +1,11 @@
 """Random pairs of texts: every score of bloodrouge must have the bits, and the types, of rouge-score's.
 
-    python check/random_pairs.py [--pairs 100000] [--seed 1] [--jobs 8] --words WORDS.json [--long]
+    python check/random_pairs.py --words WORDS.json [--pairs 100000] [--seed 1] [--jobs 8] [--long]
+    python check/random_pairs.py --file SET.pairs    # the pairs of a file instead, see bench/real.py
 
 Every pair is scored for rouge1 to rouge9, rougeL and rougeLsum, with and without stemming, one by one and in a batch.
 """
-import argparse, json, multiprocessing, random, sys
+import argparse, json, multiprocessing, random, struct, sys
 
 from bloodrouge import rouge_scorer as ours
 from rouge_score import rouge_scorer as google
@@ -14,6 +15,7 @@ ENDINGS = ["", "s", "es", "ed", "ing", "ly", "ness", "ation", "ational", "ies", 
 GAPS = [" ", " ", " ", " ", "  ", ", ", ". ", "-", "\n", ".\n", "\n\n", "\r\n", "\t", "’", " ", " ", "_"]
 ODD = ["K", "İ", "é", "Σ", "中文", "\U0001f600", "\ud800", "\udfff", "Ａ", "١", "ß", "\x00", "\x1c", "\x85", "ﬁ"]
 WORDS = []
+GIVEN = []
 SIZES = [0, 1, 3, 10, 30, 30, 80, 80, 200]
 
 
@@ -59,13 +61,22 @@ def pair(r):
     return (a, b) if r.random() < 0.5 else (b, a)
 
 
+def read(path):
+    blob, texts, at = open(path, "rb").read(), [], 0
+    while at < len(blob):
+        (n,) = struct.unpack_from("<I", blob, at)
+        texts.append(blob[at + 4 : at + 4 + n].decode())
+        at += 4 + n
+    return list(zip(texts[::2], texts[1::2]))
+
+
 def work(job):
     seed, n = job
     r = random.Random(seed)
     for stem in (False, True):
         reference = google.RougeScorer(TYPES, use_stemmer=stem)
         mine = ours.RougeScorer(TYPES, use_stemmer=stem)
-        pairs = [pair(r) for _ in range(n)]
+        pairs = GIVEN[seed : seed + n] if GIVEN else [pair(r) for _ in range(n)]
         batch = mine.score_batch([a for a, _ in pairs], [b for _, b in pairs], threads=2)
         for (a, b), together in zip(pairs, batch):
             # repr gives every bit of a float, and tells 0 from 0.0
@@ -80,21 +91,26 @@ def main():
     ap.add_argument("--pairs", type=int, default=100000)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--jobs", type=int, default=8)
-    ap.add_argument("--words", required=True)
+    ap.add_argument("--words")
+    ap.add_argument("--file")
     ap.add_argument("--long", action="store_true")
     a = ap.parse_args()
     if a.long:
         SIZES[:] = [500, 1000, 2000]
     per_job = 5 if a.long else 250
-    WORDS.extend(json.load(open(a.words)))
     jobs = [(a.seed * 1000000 + i, per_job) for i in range(-(-a.pairs // per_job))]
+    if a.file:
+        GIVEN.extend(read(a.file))
+        jobs = [(i, 50) for i in range(0, len(GIVEN), 50)]
+    else:
+        WORDS.extend(json.load(open(a.words)))
     with multiprocessing.Pool(a.jobs) as pool:
         for i, bad in enumerate(pool.imap_unordered(work, jobs)):
             if bad:
                 print(bad)
                 pool.terminate()
                 sys.exit(1)
-    print("%d pairs for each of %d types, with and without stemming: no difference" % (per_job * len(jobs), len(TYPES)))
+    print("%d pairs for each of %d types, with and without stemming: no difference" % (len(GIVEN) or per_job * len(jobs), len(TYPES)))
 
 
 if __name__ == "__main__":

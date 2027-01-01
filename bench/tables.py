@@ -4,11 +4,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ALL = "rouge1,rouge2,rougeL,rougeLsum"
-SETS = ["xsum", "cnn", "pubmed"]
+SETS = ["real/xsum", "real/cnn", "real/pubmed"]
 
 
 def load(name):
     return json.load(open(ROOT / f"results/{name}.json"))
+
+
+def name(s):
+    return {"real/xsum": "XSum", "real/cnn": "CNN/DailyMail", "real/pubmed": "PubMed"}[s]
 
 
 def table(head, rows):
@@ -38,7 +42,7 @@ def main():
     rows = []
     for s, stem in cells:
         t = {p: best(native, p, set=s, stem=stem) for p in steps}
-        rows.append([s, stem] + [f"{t[p]:.2f}" for p in steps] + [times(t["rust-direct"] / t["direct"]), times(t["rougers"] / t["direct"]), times(t["direct"] / t["fast"]), times(t["rougers"] / t["fast"])])
+        rows.append([name(s), stem] + [f"{t[p]:.2f}" for p in steps] + [times(t["rust-direct"] / t["direct"]), times(t["rougers"] / t["direct"]), times(t["direct"] / t["fast"]), times(t["rougers"] / t["fast"])])
     out.append(table(["set", "stemming", "direct port, Blood", "direct port, Rust", "rougers", "+ bit-parallel LCS", "+ word numbers, SIMD, new stemmer", "+ stems remembered = bloodrouge",
                       "Blood against Rust, direct", "direct port against rougers", "bloodrouge against the direct port", "**bloodrouge against rougers**"], rows))
 
@@ -47,27 +51,27 @@ def main():
     for types in ALL.split(","):
         for s, stem in cells:
             t = {p: best(by_type, p, set=s, stem=stem, types=types) for p in ("direct", "rust-direct", "rougers", "fast")}
-            rows.append([types, s, stem] + [f"{v:.2f}" for v in t.values()] + [times(t["rust-direct"] / t["direct"]), times(t["rougers"] / t["fast"])])
+            rows.append([types, name(s), stem] + [f"{v:.2f}" for v in t.values()] + [times(t["rust-direct"] / t["direct"]), times(t["rougers"] / t["fast"])])
     out.append(table(["type", "set", "stemming", "direct port, Blood", "direct port, Rust", "rougers", "bloodrouge", "Blood against Rust, direct", "**bloodrouge against rougers**"], rows))
 
     out.append("\n## Through Python\n\n`score` in a loop on one thread, µs a pair, all four types.\n")
     rows = []
     for s, stem in cells:
         t = {p: through("score", p, set=s, stem=stem, types=ALL)["us"] for p in ("rouge_score", "rapidrouge", "rouge_score_rs", "bloodrouge")}
-        rows.append([s, stem] + [f"{v:.2f}" for v in t.values()] + [times(t[p] / t["bloodrouge"]) for p in ("rouge_score", "rapidrouge", "rouge_score_rs")])
+        rows.append([name(s), stem] + [f"{v:.2f}" for v in t.values()] + [times(t[p] / t["bloodrouge"]) for p in ("rouge_score", "rapidrouge", "rouge_score_rs")])
     out.append(table(["set", "stemming", "rouge-score", "rapidrouge", "rouge-score-rs", "bloodrouge", "against rouge-score", "against rapidrouge", "**against rouge-score-rs**"], rows))
 
     out.append("\nOnly rouge1, rouge2 and rougeL without stemming, which is all that rouge-rust has.\n")
     rows = []
     for s in SETS:
         t = {p: through("score", p, set=s, types="rouge1,rouge2,rougeL")["us"] for p in ("fast_rouge", "rouge_score_rs", "bloodrouge")}
-        rows.append([s] + [f"{v:.2f}" for v in t.values()] + [times(t[p] / t["bloodrouge"]) for p in ("fast_rouge", "rouge_score_rs")])
+        rows.append([name(s)] + [f"{v:.2f}" for v in t.values()] + [times(t[p] / t["bloodrouge"]) for p in ("fast_rouge", "rouge_score_rs")])
     out.append(table(["set", "rouge-rust", "rouge-score-rs", "bloodrouge", "against rouge-rust", "against rouge-score-rs"], rows))
 
     out.append("\n`score_batch` of 20,000 pairs, µs a pair, by threads. One thread makes the Python objects of the answer, in both packages.\n")
     rows = []
     for s, stem in cells:
-        row = [s, stem]
+        row = [name(s), stem]
         for n in (1, 8, 24):
             a, b = (through("batch", p, set=s, stem=stem, threads=n)["us"] for p in ("rouge_score_rs", "bloodrouge"))
             row += [f"{a:.2f}", f"{b:.2f}", times(a / b)]
@@ -80,9 +84,9 @@ def main():
 
     out.append("\nrougeLsum of two texts of 20,000 words: what the process grows by, and the time. Texts of this length without line breaks are rare.\n")
     rows = []
-    for what, name in (("memory", "no line break"), ("lines", "one line break in the prediction")):
+    for what, texts in (("memory", "no line break"), ("lines", "one line break in the prediction")):
         a, b = (through(what, p) for p in ("rouge_score_rs", "bloodrouge"))
-        rows.append([name] + [f"{r['mb']:.0f} MB, {r['ms']:.0f} ms" for r in (a, b)])
+        rows.append([texts] + [f"{r['mb']:.0f} MB, {r['ms']:.0f} ms" for r in (a, b)])
     out.append(table(["texts", "rouge-score-rs", "bloodrouge"], rows))
     out.append(f"\nStarted {native['started']} (native), {by_type['started']} (each type), {python['started']} (Python); load before the runs "
                f"{min(x['loads'][0] for x in (native, by_type, python))} to {max(x['loads'][1] for x in (native, by_type, python))}.\n")
@@ -92,9 +96,10 @@ def main():
 HEAD = """# Results
 
 Made by `bench/tables.py` from `results/`; the rules are in [MEASURING.md](MEASURING.md). i7-13700, one fast core where not said
-otherwise. **The texts are made up** in the lengths of the three real test sets that rougers was measured on (xsum: 21 and
-20 words, cnn: 55 and 76, pubmed: 205 and 150), so the numbers are not comparable with rougers' own. Of each rival the
-fastest build counts. Every score of every native run had the bits of rouge-score's.
+otherwise. The texts are real: 2,000 pairs from each of the three test sets that rougers was measured on, chosen and cut by its
+rule (`bench/real.py`; words in the reference and the prediction: XSum 21 and 20, CNN/DailyMail 55 and 76, PubMed 205 and 150).
+Its own published times are from another machine. Of each rival the fastest build counts. Every score of every native run had
+the bits of rouge-score's.
 """
 
 if __name__ == "__main__":

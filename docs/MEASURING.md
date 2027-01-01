@@ -71,3 +71,5 @@ Python 3.12, one thread: the same pairs, `score` in a loop, building the diction
   the longest common subsequences.
 - 2027-01-01: a run of some rows between 12:27 and 12:33 was thrown away: the other project's benchmark ran on the same core
   at the same time, without the lock.
+- 2027-01-01: the owner agreed to the real texts, before any run that counts. They replace the made-up ones in all tables;
+  `bench/synth.py` stays for those who do not want to download 105 MB.
