@@ -1,88 +1,114 @@
 # bloodrouge
 
-ROUGE with exactly the scores of Google's [`rouge-score`](https://pypi.org/project/rouge-score/), to the last bit, and
-much faster. The core is written in [Blood](https://blood-lang.org). Change one import:
+A fast replacement for Google's [`rouge-score`](https://pypi.org/project/rouge-score/). It returns the same ROUGE scores
+to the last bit, and on real summaries it is about 180 to 960 times as fast. You change one import.
+
+```
+pip install bloodrouge
+```
 
 ```python
 from bloodrouge import rouge_scorer  # was: from rouge_score import rouge_scorer
 
 scorer = rouge_scorer.RougeScorer(["rouge1", "rouge2", "rougeLsum"], use_stemmer=True)
 scores = scorer.score("The quick brown fox jumps over the lazy dog.", "The quick brown dog jumps on the log.")
-scores["rouge1"].fmeasure
+scores["rouge1"]  # Score(precision=0.75, recall=0.6666666666666666, fmeasure=0.7058823529411765)
 ```
 
-New beside what `rouge-score` has: `scorer.score_batch(targets, predictions, threads=None)`, the same as `score` in a
-loop, on several threads.
+For a whole test set there is one new method, which scores the pairs on several threads and returns the same list as
+calling `score` in a loop:
 
+```python
+scores = scorer.score_batch(targets, predictions, threads=8)
 ```
-pip install bloodrouge
-```
 
-## Numbers
+## Speed
 
-Microseconds a pair through Python, `score` in a loop on one thread of an i7-13700, for rouge1, rouge2, rougeL and rougeLsum
-together. The texts are 2,000 real pairs from each test set; `rouge-score-rs` is the Python package of the Rust crate
-`rougers`, the fastest we know of. With stemming in brackets.
+Microseconds for one pair of texts, scored for rouge1, rouge2, rougeL and rougeLsum from Python on one thread. With
+stemming in brackets.
 
-| | rouge-score | rapidrouge | rouge-score-rs | bloodrouge | against rouge-score-rs |
-|---|---|---|---|---|---|
-| XSum | 155 (477) | 31.8 (44.9) | 3.83 (8.24) | **0.87 (1.13)** | 4.4× (7.3×) |
-| CNN/DailyMail | 769 (1668) | 111 (142) | 14.7 (28.7) | **2.20 (3.07)** | 6.7× (9.4×) |
-| PubMed | 4771 (7274) | 254 (331) | 54.4 (90.3) | **5.46 (7.60)** | 10× (12×) |
+| | rouge-score | rapidrouge | rouge-score-rs | bloodrouge |
+|---|---|---|---|---|
+| XSum | 155 (477) | 31.8 (44.9) | 3.83 (8.24) | **0.87 (1.13)** |
+| CNN/DailyMail | 769 (1668) | 111 (142) | 14.7 (28.7) | **2.20 (3.07)** |
+| PubMed | 4771 (7274) | 254 (331) | 54.4 (90.3) | **5.46 (7.60)** |
 
-- For one type alone without stemming the gain is smaller, natively 4.2 to 5.7 times for rouge1, rouge2 and rougeL.
-- So it is on many threads, where one thread makes the Python objects of the answer: 3.2 to 8.0 times with 24.
-  For short texts 8 threads are as good as 24, or better.
-- `BootstrapAggregator` takes 32 ms where the others take 178 (2,000 scores of four types).
-- rougeLsum of two texts of 20,000 words without a line break: 4 MB of memory instead of 1.5 GB. Such texts are rare.
+The texts are 2,000 real pairs from each test set, the processor is an i7-13700. `rouge-score-rs` is the Python package of
+the Rust crate `rougers` and the fastest other package we know of: bloodrouge is 4.4 to 12 times as fast here.
 
-All tables are in [docs/RESULTS.md](docs/RESULTS.md), the rules of measuring in [docs/MEASURING.md](docs/MEASURING.md).
+The lead is smaller in two cases. Without rougeLsum and without stemming it is 3.3 to 4.1 times. With `score_batch` on 24
+threads it is 3.2 to 8 times, because one thread has to make all the Python objects of the answer. By default `score_batch` uses every processor; on short texts 8 threads do as well as 24 or
+better.
 
-## What is the same
+`BootstrapAggregator` takes 32 ms for 2,000 scores of four types, where the other two take 178.
 
-- `rouge_scorer.RougeScorer` with `rouge1` to `rouge9`, `rougeL` and `rougeLsum`, `use_stemmer`, `split_summaries`
-  (needs `pip install bloodrouge[nltk]`) and your own `tokenizer`; `score` and `score_multi`; errors for wrong types.
-- `scoring.Score`, `scoring.AggregateScore` and `scoring.BootstrapAggregator`: after the same `numpy.random.seed` the same
-  confidence intervals, and NumPy's random state stands where it would have stood.
-- `tokenizers.Tokenizer`, `tokenizers.DefaultTokenizer` and `tokenize.tokenize`.
+[docs/RESULTS.md](docs/RESULTS.md) has all the tables, and [docs/MEASURING.md](docs/MEASURING.md) the rules they were made by.
 
-The reference is `rouge-score` 0.1.2 with NLTK 3.10.4. How that is checked is in [docs/CHECKS.md](docs/CHECKS.md).
+## Are the scores really the same?
 
-## What is not
+We compare `repr` of the results, which shows every bit of a float, with `rouge-score` 0.1.2 and NLTK 3.10.4. The last run
+found no difference in:
 
-- A text of 4 GiB or more is refused with an `OverflowError`.
-- Wheels are for Python 3.10 or later on
-  - Linux on x86-64 with AVX2 (processors from about 2013 on) and glibc 2.17 or later; on an older processor the import
-    fails with an `ImportError` that says so;
-  - macOS 15 or later on Apple silicon. The scores are checked there too; the speed has not been measured.
+- 29,482 real pairs, which are the whole test sets of XSum, CNN/DailyMail and PubMed;
+- 121,000 random pairs, made to be awkward;
+- all 1,114,112 Unicode code points, and 3.27 million words for the stemmer;
+- Google's own 40 tests.
 
-  Not on Windows, Intel Macs or Linux on ARM.
-- Blood is an early pre-alpha language. That is why the checks are as thorough as they are.
-- The command-line tools of `rouge-score` (`rouge.py`, `io.py`, `create_pyrouge_files.py`) are not here, and the message
-  "Using default tokenizer." is not logged.
-- `DefaultTokenizer` has no NLTK stemmer inside: its private attribute `_stemmer` is another object.
+We also put 31 faults into the code, one at a time, and the checks caught each of them. On every change GitHub runs a shorter
+version of the checks on Linux and macOS. [docs/CHECKS.md](docs/CHECKS.md) has the details.
 
-With a tokenizer of your own, `split_summaries` or `bytes`, Python finds the words and the core only compares them, so
-that the gain is smaller.
+The core is written in [Blood](https://blood-lang.org), an early pre-alpha language, so please
+[report](https://github.com/AdelZakirov/bloodrouge/issues) any score that differs.
+
+## What works
+
+- `RougeScorer` with `rouge1` to `rouge9`, `rougeL`, `rougeLsum` and `use_stemmer`; `score` and `score_multi`.
+- `split_summaries`, after `pip install "bloodrouge[nltk]"`.
+- Your own `tokenizer`. Python then finds the words and the core only compares them, so the gain is smaller. The same goes
+  for `split_summaries` and for texts given as `bytes`.
+- `scoring.BootstrapAggregator`: after the same `numpy.random.seed` you get the same confidence intervals.
+- `tokenizers.DefaultTokenizer` and `tokenize.tokenize`.
+
+You need Python 3.10 or later and one of these:
+
+- Linux on x86-64 with glibc 2.17 or later and a processor with AVX2, which most have had since about 2013. On an older
+  one the import fails with an `ImportError` that says so.
+- macOS 15 or later on Apple silicon. The scores are checked there, but we have not measured the speed.
+
+There is no wheel for Windows, Intel Macs or Linux on ARM yet.
+
+A few things differ from `rouge-score`:
+
+- The command-line tools (`rouge.py`, `io.py`, `create_pyrouge_files.py`) are missing.
+- A text of 4 GiB or more raises an `OverflowError`.
+- The message "Using default tokenizer." is not logged.
+- The private attribute `_stemmer` of `DefaultTokenizer` is not an NLTK stemmer.
 
 ## Why it is fast
 
-Most of it is the algorithm, not the language: see the table of steps in [docs/RESULTS.md](docs/RESULTS.md), where the direct
-port stands beside each later step, and beside the same direct port in Rust.
+Most of the gain comes from better algorithms. We first ported Google's code to Blood step by step. That port takes 117 µs for
+a PubMed pair without the Python layer; the finished core takes 5. The same step-by-step port in Rust takes 144.
 
-- **Longest common subsequences, 64 cells at a time** (Hyyrö, 2004). Summary-level ROUGE-L also needs to know *which*
-  words are in the subsequence, and where there are several, the one Google's code picks. One bit for each cell of the
-  table is enough to go back the way it does.
-- **Words are numbers.** One pass of SIMD finds words and lines; a word of up to 16 letters is compared as two integers.
-  The tables are laid out so that the processor seldom guesses wrong whether a word is new.
-- **Stemming without loops over letters.** Whether a letter is a consonant is one bit, worked out once a word; stems are
-  remembered from one text to the next.
+- Longest common subsequences are computed 64 table cells at a time (Hyyrö, 2004). Summary-level ROUGE-L also has to know
+  which words are in the subsequence, and when several answers are possible, which one Google's code picks. One bit for each
+  cell is enough to find that out.
+- Words become numbers. One SIMD pass finds words and lines, and a word of up to 16 letters is compared as two integers.
+- The stemmer works out once per word which letters are consonants, one bit for each, and it remembers stems from one text
+  to the next.
+
+The bit-wise tables also save memory: `rougeLsum` for two texts of 20,000 words without a line break needs 4 MB, where
+`rouge-score-rs` needs 1.5 GB.
 
 ## Building
 
-`python python/make_wheel.py dist` with Blood 0.0.28 and clang 18. `blood test` runs the tests of the core.
+You need Blood 0.0.28, and clang 18 with lld on Linux or Apple's command line tools on a Mac.
+
+```
+blood test
+python python/make_wheel.py dist
+```
 
 ## Licence
 
-Apache-2.0. Parts are ports of `rouge-score` and of NLTK's Porter stemmer, both Apache-2.0; see [NOTICE](NOTICE). Wheels
-contain the runtime of Blood (MIT) and with it data of Unicode (Unicode License V3).
+Apache-2.0. bloodrouge contains ports of `rouge-score` and of NLTK's Porter stemmer, both Apache-2.0; see [NOTICE](NOTICE).
+The wheels also contain the runtime of Blood (MIT) and data of Unicode (Unicode License V3).
