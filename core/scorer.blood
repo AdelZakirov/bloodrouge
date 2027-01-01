@@ -88,10 +88,20 @@ fn Scorer.spell(mut s: Scorer, text: [u8], mut out: [u8]) -> u64 {
     for i in 0..s.words.count {
         let from = s.words.edges[2 * i].to_u64()
         let to = s.words.edges[2 * i + 1].to_u64()
-        if s.stemmer && to - from > 3 {
+        if s.stemmer && to - from > 16 {
             let stem = bloodrouge.porter.stem(std.bytes.to_str_ascii(s.words.low.view_of()[from..to]) ?? "")
             for k in 0..stem.len() { out[n + k] = stem.byte(k) }
             n += stem.len()
+        } else if s.stemmer && to - from > 3 {
+            let (lo, hi) = bloodrouge.stem.stem(s.words.low, from, to - from)
+            for half in [lo, hi] {
+                let left = half
+                while left != 0 {
+                    out[n] = (left & 0xff).to_u8()
+                    left >>= 8
+                    n += 1
+                }
+            }
         } else {
             for k in from..to { out[n + k - from] = s.words.low[k] }
             n += to - from
