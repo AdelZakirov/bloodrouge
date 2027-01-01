@@ -19,22 +19,22 @@ pub struct Vocabulary {
     longs: Map<Vec<u8>, u64>
 }
 
-/// The last stems worked out, each in the one place its word may have.
+/// The last stems worked out, each in one of the two places its word may have, the newer one first.
 pub struct Stems { slots: Vec<(Key, Key)> }
 
-const STEM_BITS: u64 = 14
+const STEM_BITS: u64 = 15
 const LONG: u64 = 0x8000000000000000
 pub const MASKS: [u64; 9] = [0, 0xff, 0xffff, 0xffffff, 0xffffffff, 0xffffffffff, 0xffffffffffff, 0xffffffffffffff, 0xffffffffffffffff]
 
-pub fn Vocabulary.new() -> Vocabulary { Vocabulary { slots: Vec.filled(1024, Slot { lo: 0, hi: 0, tag: 0 }), shift: 54, turn: 0, size: 0, longs: Map.new() } }
+pub fn Vocabulary.new() -> Vocabulary { Vocabulary { slots: Vec.filled(2048, Slot { lo: 0, hi: 0, tag: 0 }), shift: 53, turn: 0, size: 0, longs: Map.new() } }
 
 /// Room for stems, or none for a scorer without a stemmer.
 pub fn Stems.new(stemmer: bool) -> Stems { Stems { slots: Vec.filled(if stemmer { 1u64 << STEM_BITS } else { 0 }, (Key { lo: 0, hi: 0 }, Key { lo: 0, hi: 0 })) } }
 
 /// Forgets all words and makes room for `words` new ones.
 pub fn Vocabulary.start(mut v: Vocabulary, words: u64) {
-    if words * 2 > v.slots.len() || v.turn == 0xffffffff {
-        let bits = 64 - (std.num.max(words, 512) * 2 - 1).leading_zeros()
+    if words * 4 > v.slots.len() || v.turn == 0xffffffff {
+        let bits = 64 - (std.num.max(words, 512) * 4 - 1).leading_zeros()
         v.slots = Vec.filled(1u64 << bits, Slot { lo: 0, hi: 0, tag: 0 })
         v.shift = 64 - bits
         v.turn = 0
@@ -48,13 +48,23 @@ pub fn Vocabulary.start(mut v: Vocabulary, words: u64) {
 @overflow(wrap)
 fn mix(k: Key) -> u64 { (k.lo ^ k.hi * 0x9e3779b97f4a7c15) * 0xd6e8feb86659fd93 }
 
+/// Whether another word stands here.
+@inline(always)
+fn other(s: Slot, turn: u64, k: Key) -> bool {
+    let differs = if (s.lo ^ k.lo) | (s.hi ^ k.hi) != 0 { 1u64 } else { 0u64 }
+    let taken = if s.tag >> 32 == turn { 2u64 } else { 0u64 }
+    // as one number, for of two conditions the compiler makes two jumps
+    differs + taken == 3
+}
+
 /// The place of a word, or the free place where it would stand.
 @inline(always)
 @overflow(wrap)
 fn place(slots: [Slot], shift: u64, turn: u64, k: Key) -> u64 {
     let last = slots.len() - 1
     let i = mix(k) >> shift
-    while slots[i].tag >> 32 == turn && (slots[i].lo != k.lo || slots[i].hi != k.hi) { i = (i + 1) & last }
+    // one question for both: whether the place is free alone is a coin toss, whether it is another's is seldom
+    while other(slots[i], turn, k) { i = (i + 1) & last }
     i
 }
 
@@ -80,28 +90,53 @@ pub fn Vocabulary.find(v: Vocabulary, k: Key) -> u32 {
     if tag >> 32 == v.turn { tag.to_u32() } else { 0 }
 }
 
-/// Counts one more of a pair of numbers.
-@inline(always)
+/// How often pairs of numbers occur: a table like that of the words, with smaller places.
+pub struct Pairs { slots: Vec<(u64, u64)>, shift: u64, turn: u64 }
+
+pub fn Pairs.new() -> Pairs { Pairs { slots: Vec.filled(2048, (0u64, 0u64)), shift: 53, turn: 0 } }
+
+/// How many of the pairs of `a` and `b` are common, as bags. Pair `i` of a text is `heads[i]` and `tails[i]`; one with a 0,
+/// a word that the reference `a` has not, is in no bag.
 @overflow(wrap)
-pub fn Vocabulary.put(mut v: Vocabulary, pair: u64) {
-    let i = place(v.slots, v.shift, v.turn, Key { lo: pair, hi: 0 })
-    let old = v.slots[i].tag
-    v.slots[i] = Slot { lo: pair, hi: 0, tag: if old >> 32 == v.turn { old + 1 } else { v.turn << 32 | 1 } }
+pub fn Pairs.common(mut p: Pairs, heads_a: [u32], tails_a: [u32], heads_b: [u32], tails_b: [u32]) -> u64 {
+    if tails_a.len() * 4 > p.slots.len() || p.turn == 0xffffffff {
+        let bits = 64 - (std.num.max(tails_a.len(), 512) * 4 - 1).leading_zeros()
+        p.slots = Vec.filled(1u64 << bits, (0u64, 0u64))
+        p.shift = 64 - bits
+        p.turn = 0
+    }
+    p.turn += 1
+    let fresh = p.turn << 32
+    let shift = p.shift
+    let slots = p.slots.view_of_mut()
+    for i in 0..tails_a.len() {
+        let pair = heads_a[i].to_u64() << 32 | tails_a[i].to_u64()
+        let at = stand(slots, shift, fresh, pair)
+        slots[at] = (pair, std.num.max(slots[at].1, fresh) + 1)
+    }
+    let hits: u64 = 0
+    for i in 0..tails_b.len() {
+        let at = stand(slots, shift, fresh, heads_b[i].to_u64() << 32 | tails_b[i].to_u64())
+        let some = if slots[at].1 > fresh { 1u64 } else { 0u64 }
+        slots[at].1 -= some
+        hits += some
+    }
+    hits
 }
 
-/// Takes one of a pair away: 1 if there was one left, else 0.
+/// The place of a pair, or the free place where it would stand. What is left of a pair is above `fresh` or, with none
+/// left, `fresh` itself; older turns are below.
 @inline(always)
 @overflow(wrap)
-pub fn Vocabulary.take(mut v: Vocabulary, pair: u64) -> u64 {
-    let i = place(v.slots, v.shift, v.turn, Key { lo: pair, hi: 0 })
-    let tag = v.slots[i].tag
-    let some = if tag >> 32 == v.turn && tag.to_u32() != 0 { 1u64 } else { 0u64 }
-    v.slots[i].tag = tag - some
-    some
+fn stand(slots: [(u64, u64)], shift: u64, fresh: u64, pair: u64) -> u64 {
+    let last = slots.len() - 1
+    let i = pair * 0xd6e8feb86659fd93 >> shift
+    while (if slots[i].0 != pair { 1u64 } else { 0u64 }) + (if slots[i].1 >= fresh { 2u64 } else { 0u64 }) == 3 { i = (i + 1) & last }
+    i
 }
 
 /// The key of the word at `from..to`; 16 bytes from `from` on can be read.
-@inline
+@inline(always)
 fn Vocabulary.key(mut v: Vocabulary, low: [u8], from: u64, to: u64) -> Key {
     let n = to - from
     if n > 16 { return v.long(low[from..to]) }
@@ -125,40 +160,74 @@ fn Vocabulary.long_stem(mut v: Vocabulary, word: [u8]) -> Key {
 }
 
 /// The key of the stem of a word.
-@inline
+@inline(always)
 @overflow(wrap)
 fn Stems.key(mut s: Stems, mut v: Vocabulary, low: [u8], from: u64, to: u64, keep: bool) -> Key {
-    let k = v.key(low, from, to)
-    if to - from <= 3 { return k }
     if to - from > 16 { return v.long_stem(low[from..to]) }
-    let i = mix(k) >> (64 - STEM_BITS)
-    if keep && s.slots[i].0.lo == k.lo && s.slots[i].0.hi == k.hi { return s.slots[i].1 }
-    let (lo, hi) = bloodrouge.stem.stem(low, from, to - from)
-    let stem = Key { lo, hi }
-    if keep { s.slots[i] = (k, stem) }
+    let k = v.key(low, from, to)
+    let i = (mix(k) >> (64 - STEM_BITS)) & ~1u64
+    // words of up to three letters, which are their own stems, are remembered too: that spares the question
+    if keep {
+        let first = (s.slots[i].0.lo ^ k.lo) | (s.slots[i].0.hi ^ k.hi)
+        let second = (s.slots[i + 1].0.lo ^ k.lo) | (s.slots[i + 1].0.hi ^ k.hi)
+        if std.num.min(first, second) == 0 {
+            let a = s.slots[i].1
+            let b = s.slots[i + 1].1
+            return Key { lo: if first == 0 { a.lo } else { b.lo }, hi: if first == 0 { a.hi } else { b.hi } }
+        }
+    }
+    s.new_key(k, i, low, from, to - from, keep)
+}
+
+@inline(never)
+fn Stems.new_key(mut s: Stems, k: Key, i: u64, low: [u8], from: u64, n: u64, keep: bool) -> Key {
+    let stem = k
+    if n > 3 {
+        let (lo, hi) = bloodrouge.stem.stem(low, from, n)
+        stem = Key { lo, hi }
+    }
+    if keep {
+        s.slots[i + 1] = s.slots[i]
+        s.slots[i] = (k, stem)
+    }
     stem
 }
 
 /// The numbers of the words of a text; `add` for the reference, which comes first.
 pub fn number(w: bloodrouge.scan.Words, mut v: Vocabulary, mut s: Stems, stemmer: bool, keep: bool, add: bool, mut out: Vec<u32>) {
+    // the questions that have one answer for a whole text are asked once
+    if stemmer && add { each(w, mut v, mut s, true, keep, true, mut out) }
+    if stemmer && !add { each(w, mut v, mut s, true, keep, false, mut out) }
+    if !stemmer && add { each(w, mut v, mut s, false, keep, true, mut out) }
+    if !stemmer && !add { each(w, mut v, mut s, false, keep, false, mut out) }
+}
+
+@inline(always)
+@overflow(wrap)
+fn each(w: bloodrouge.scan.Words, mut v: Vocabulary, mut s: Stems, stemmer: bool, keep: bool, add: bool, mut out: Vec<u32>) {
     out.clear()
     out.reserve(w.count)
     let low = w.low.view_of()
-    let edges = w.edges.view_of()
-    if stemmer {
-        for i in 0..w.count {
-            let k = s.key(mut v, low, edges[2 * i].to_u64(), edges[2 * i + 1].to_u64(), keep)
-            out.push(if add { v.add(k) } else { v.find(k) })
-        }
-    } else if add {
-        for i in 0..w.count {
-            let k = v.key(low, edges[2 * i].to_u64(), edges[2 * i + 1].to_u64())
-            out.push(v.add(k))
-        }
-    } else {
-        for i in 0..w.count {
-            let k = v.key(low, edges[2 * i].to_u64(), edges[2 * i + 1].to_u64())
-            out.push(v.find(k))
+    let edges = w.edges.view_of()[0..2 * w.count]
+    let shift = v.shift
+    let turn = v.turn
+    let size = v.size
+    for i in 0..w.count {
+        let from = edges[2 * i].to_u64()
+        let to = edges[2 * i + 1].to_u64()
+        let k = if stemmer { s.key(mut v, low, from, to, keep) } else { v.key(low, from, to) }
+        let at = place(v.slots, shift, turn, k)
+        let old = v.slots[at].tag
+        if add {
+            // no question whether the word is new: nobody could guess the answer
+            let new = if old >> 32 == turn { 0u32 } else { 1u32 }
+            size += new
+            let tag = if new == 0 { old } else { turn << 32 | size.to_u64() }
+            v.slots[at] = Slot { lo: k.lo, hi: k.hi, tag }
+            out.push(tag.to_u32())
+        } else {
+            out.push(if old >> 32 == turn { old.to_u32() } else { 0 })
         }
     }
+    v.size = size
 }

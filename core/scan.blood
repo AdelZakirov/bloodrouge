@@ -71,11 +71,17 @@ fn pass(text: [u8], mut low: [u8], mut edges: [u32], mut ends: Vec<u32>) -> (u64
                 last = words
             }
         }
-        while edge != 0 {
-            edges[found] = (at + edge.trailing_zeros()).to_u32()
-            found += 1
-            edge &= edge - 1
+        // always 24 of them, which is more than most blocks have: the end of a loop would be a guess for each block
+        let more = edge.popcount()
+        let k: u64 = 0
+        while k < 24 || k < more {
+            for h in 0..8u64 {
+                edges[found + k + h] = (at + edge.trailing_zeros()).to_u32()
+                edge &= edge - 1
+            }
+            k += 8
         }
+        found += more
         let high = std.simd.u8x32.in_range(a | b, 0x80, 0xff).bitmask()
         if high != 0 {
             e2 = has(a, b, 0xe2) || e2

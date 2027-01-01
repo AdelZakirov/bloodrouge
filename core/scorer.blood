@@ -10,6 +10,8 @@ pub struct Scorer {
     vocabulary: bloodrouge.vocabulary.Vocabulary
     stems: bloodrouge.vocabulary.Stems
     bits: bloodrouge.lcs.Bits
+    /// Whether `bits` knows this prediction.
+    sifted: bool
     target: Vec<u32>
     target_ends: Vec<u32>
     prediction: Vec<u32>
@@ -18,6 +20,7 @@ pub struct Scorer {
     target_grams: Vec<u32>
     prediction_grams: Vec<u32>
     grams: bloodrouge.vocabulary.Vocabulary
+    pairs: bloodrouge.vocabulary.Pairs
     left: Vec<u32>
 }
 
@@ -33,6 +36,7 @@ pub fn Scorer.new(stemmer: bool) -> Scorer {
         vocabulary: bloodrouge.vocabulary.Vocabulary.new(),
         stems: bloodrouge.vocabulary.Stems.new(stemmer),
         bits: bloodrouge.lcs.Bits.new(),
+        sifted: false,
         target: [],
         target_ends: [],
         prediction: [],
@@ -40,6 +44,7 @@ pub fn Scorer.new(stemmer: bool) -> Scorer {
         target_grams: [],
         prediction_grams: [],
         grams: bloodrouge.vocabulary.Vocabulary.new(),
+        pairs: bloodrouge.vocabulary.Pairs.new(),
         left: [],
     }
 }
@@ -66,7 +71,7 @@ fn Scorer.read(mut s: Scorer, target: [u8], prediction: [u8]) {
     s.words.scan(prediction)
     bloodrouge.vocabulary.number(s.words, mut s.vocabulary, mut s.stems, s.stemmer, s.keep, false, mut s.prediction)
     std.mem.swap(mut s.words.ends, mut s.prediction_ends)
-    s.bits.start(s.vocabulary.size)
+    s.sifted = false
 }
 
 /// Words numbered elsewhere, instead of `read`.
@@ -76,7 +81,7 @@ fn Scorer.take(mut s: Scorer, size: u32, target: [u32], target_ends: [u32], pred
     s.target_ends = target_ends.to_vec()
     s.prediction = prediction.to_vec()
     s.prediction_ends = prediction_ends.to_vec()
-    s.bits.start(size)
+    s.sifted = false
 }
 
 /// The words of a text as they are compared, each followed by a space, in `out`, which has room for the text and one
@@ -115,7 +120,7 @@ fn Scorer.spell(mut s: Scorer, text: [u8], mut out: [u8]) -> u64 {
 pub fn Scorer.tally(mut s: Scorer, kind: Kind) -> Tally {
     match kind {
         .N { n } => s.common(n),
-        .L => Tally { hits: s.bits.length(s.target, s.prediction), target: s.target.len(), prediction: s.prediction.len() },
+        .L => Tally { hits: s.longest(), target: s.target.len(), prediction: s.prediction.len() },
         .Lsum => Tally { hits: s.summary(), target: s.target.len(), prediction: s.prediction.len() },
     }
 }
@@ -145,6 +150,9 @@ fn Scorer.common(mut s: Scorer, n: u64) -> Tally {
     let prediction = (s.prediction.len() + 1).saturating_sub(n)
     if target == 0 || prediction == 0 { return Tally { hits: 0, target, prediction } }
     if n == 1 { return Tally { hits: common(mut s.left, s.target, s.prediction, s.vocabulary.size), target, prediction } }
+    let tails = s.target.view_of()[n - 1..]
+    let others = s.prediction.view_of()[n - 1..]
+    if n == 2 { return Tally { hits: s.pairs.common(s.target.view_of()[0..target], tails, s.prediction.view_of()[0..prediction], others), target, prediction } }
     // an n-gram is the n-1-gram before its last word, and that word
     s.target_grams.clear()
     s.target_grams.append_copy(s.target)
@@ -155,10 +163,7 @@ fn Scorer.common(mut s: Scorer, n: u64) -> Tally {
         for i in 0..=s.target.len() - k { s.target_grams[i] = s.grams.add(pair(s.target_grams[i], s.target[i + k - 1])) }
         for i in 0..=s.prediction.len() - k { s.prediction_grams[i] = s.grams.find(pair(s.prediction_grams[i], s.prediction[i + k - 1])) }
     }
-    s.grams.start(s.target.len())
-    for i in 0..target { s.grams.put(pair(s.target_grams[i], s.target[i + n - 1]).lo) }
-    let hits: u64 = 0
-    for i in 0..prediction { hits += s.grams.take(pair(s.prediction_grams[i], s.prediction[i + n - 1]).lo) }
+    let hits = s.pairs.common(s.target_grams.view_of()[0..target], tails, s.prediction_grams.view_of()[0..prediction], others)
     Tally { hits, target, prediction }
 }
 
@@ -167,10 +172,25 @@ fn Scorer.common(mut s: Scorer, n: u64) -> Tally {
 @overflow(wrap)
 fn pair(head: u32, tail: u32) -> bloodrouge.vocabulary.Key { bloodrouge.vocabulary.Key { lo: head.to_u64() << 32 | tail.to_u64(), hi: 0 } }
 
+fn Scorer.sift(mut s: Scorer) {
+    if !s.sifted { s.bits.start(s.vocabulary.size, s.prediction, s.prediction_ends) }
+    s.sifted = true
+}
+
+fn Scorer.longest(mut s: Scorer) -> u64 {
+    if s.target.len() <= 64 {
+        s.bits.room(s.vocabulary.size)
+        return s.bits.length(s.target, s.prediction)
+    }
+    s.sift()
+    s.bits.length_known(s.target)
+}
+
 fn Scorer.summary(mut s: Scorer) -> u64 {
     if s.target.is_empty() || s.prediction.is_empty() { return 0 }
     // with one sentence each, the words chosen are one common subsequence
-    if s.target_ends.len() == 1 && s.prediction_ends.len() == 1 { return s.bits.length(s.target, s.prediction) }
+    if s.target_ends.len() == 1 && s.prediction_ends.len() == 1 { return s.longest() }
+    s.sift()
     // no word counts more often than the prediction has it; a word of the reference is never counted twice
     count(mut s.left, s.prediction, s.vocabulary.size)
     let hits: u64 = 0

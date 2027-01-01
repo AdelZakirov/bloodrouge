@@ -11,16 +11,60 @@ namespace bloodrouge.lcs
 pub struct Bits {
     /// For each word number, where it stands among the 64 words of the reference at hand; all 0 in between.
     masks: Vec<u64>
+    /// The same for the 64 words after them.
+    more: Vec<u64>
     columns: Vec<u64>
     carry: Vec<bool>
+    /// The words of the prediction that the reference has, where they stand, and a number for each sentence with them.
+    known: Vec<u32>
+    places: Vec<u64>
+    count: u64
+    /// The ones of them that the sentence of the reference at hand has: their masks and places.
+    masks_here: Vec<u64>
+    places_here: Vec<u64>
     /// The answer of `union`: a bit for each word of the reference sentence.
     pub found: Vec<u64>
 }
 
-pub fn Bits.new() -> Bits { Bits { masks: [], columns: [], carry: [], found: [] } }
+/// The place of a word is one number: the sentence from bit 40 on, below it where the word stands. So no two words of
+/// different sentences are neighbours. The top bit marks the last word of a sentence.
+const LAST: u64 = 0x8000000000000000
+
+pub fn Bits.new() -> Bits { Bits { masks: [], more: [], columns: [], carry: [], known: [], places: [], count: 0, masks_here: [], places_here: [], found: [] } }
+
+/// Makes room for word numbers up to `size`, and looks for the known words of a prediction with sentences up to `ends`.
+@overflow(wrap)
+pub fn Bits.start(mut b: Bits, size: u32, can: [u32], ends: [u32]) {
+    b.room(size)
+    // a word more, for the one after the last is written too
+    while b.known.len() <= can.len() {
+        b.known.push(0)
+        b.places.push(0)
+        b.masks_here.push(0)
+        b.places_here.push(0)
+        b.columns.push(0)
+    }
+    let known = b.known.view_of_mut()
+    let places = b.places.view_of_mut()
+    let n: u64 = 0
+    let from: u64 = 0
+    for k in 0..ends.len() {
+        let to = ends[k].to_u64()
+        let before = n
+        for j in from..to {
+            let w = can[j]
+            known[n] = w
+            places[n] = k << 40 | j
+            n += if w != 0 { 1u64 } else { 0u64 }
+        }
+        if n > before && places[n - 1] & 0xffffffff == to - 1 { places[n - 1] |= LAST }
+        from = to
+    }
+    b.count = n
+}
 
 /// Makes room for word numbers up to `size`.
-pub fn Bits.start(mut b: Bits, size: u32) {
+pub fn Bits.room(mut b: Bits, size: u32) {
     while b.masks.len() <= size.to_u64() { b.masks.push(0) }
 }
 
@@ -35,33 +79,50 @@ fn unmark(mut masks: [u64], words: [u32]) {
 
 fn first_bits(n: u64) -> u64 { if n >= 64 { std.u64.MAX } else { (1u64 << n) - 1 } }
 
-/// The length of the longest common subsequence.
+/// The length of the longest common subsequence of up to 64 words and any number.
 @overflow(wrap)
 pub fn Bits.length(mut b: Bits, ref: [u32], can: [u32]) -> u64 {
+    mark(mut b.masks.view_of_mut(), ref)
+    let v = std.u64.MAX
+    for c in can {
+        let m = b.masks[c.to_u64()]
+        v = (v + (v & m)) | v & ~m
+    }
+    unmark(mut b.masks.view_of_mut(), ref)
+    (~v).popcount()
+}
+
+/// The same for a reference of any length and the prediction that `start` was told of, 128 rows at a time: a word that
+/// the reference has not changes nothing, and the lower 64 rows need not wait for the whole column above them.
+@overflow(wrap)
+pub fn Bits.length_known(mut b: Bits, ref: [u32]) -> u64 {
+    let n = b.count
+    b.carry.clear()
+    for _ in 0..n { b.carry.push(false) }
+    while b.more.len() < b.masks.len() { b.more.push(0) }
     let total: u64 = 0
-    let many = ref.len() > 64
-    if many { b.carry = Vec.filled(can.len(), false) }
     let from: u64 = 0
     while from < ref.len() {
-        let words = ref[from..std.num.min(from + 64, ref.len())]
-        mark(mut b.masks.view_of_mut(), words)
+        let middle = std.num.min(from + 64, ref.len())
+        let to = std.num.min(from + 128, ref.len())
+        mark(mut b.masks.view_of_mut(), ref[from..middle])
+        mark(mut b.more.view_of_mut(), ref[middle..to])
         let v = std.u64.MAX
-        if many {
-            for j in 0..can.len() {
-                let m = b.masks[can[j].to_u64()]
-                let (sum, over) = v.carrying_add(v & m, b.carry[j])
-                b.carry[j] = over
-                v = sum | v & ~m
-            }
-        } else {
-            for c in can {
-                let m = b.masks[c.to_u64()]
-                v = (v + (v & m)) | v & ~m
-            }
+        let w = std.u64.MAX
+        for j in 0..n {
+            let word = b.known[j].to_u64()
+            let m = b.masks[word]
+            let (sum, over) = v.carrying_add(v & m, b.carry[j])
+            v = sum | v & ~m
+            let m = b.more[word]
+            let (sum, over) = w.carrying_add(w & m, over)
+            w = sum | w & ~m
+            b.carry[j] = over
         }
-        total += (~v).popcount()
-        unmark(mut b.masks.view_of_mut(), words)
-        from += 64
+        total += (~v).popcount() + (~w).popcount()
+        unmark(mut b.masks.view_of_mut(), ref[from..middle])
+        unmark(mut b.more.view_of_mut(), ref[middle..to])
+        from += 128
     }
     total
 }
@@ -72,14 +133,7 @@ pub fn Bits.union(mut b: Bits, ref: [u32], can: [u32], ends: [u32]) {
     b.found.clear()
     if ref.len() <= 64 {
         mark(mut b.masks.view_of_mut(), ref)
-        while b.columns.len() < can.len() { b.columns.push(0) }
-        let found: u64 = 0
-        let from: u64 = 0
-        for e in ends {
-            found |= short(b.masks, mut b.columns.view_of_mut(), ref.len(), can[from..e.to_u64()])
-            from = e.to_u64()
-        }
-        b.found.push(found)
+        b.found.push(short(b.masks, b.known.view_of()[0..b.count], b.places, mut b.masks_here.view_of_mut(), mut b.places_here.view_of_mut(), mut b.columns.view_of_mut(), ref.len()))
         unmark(mut b.masks.view_of_mut(), ref)
         return
     }
@@ -91,27 +145,45 @@ pub fn Bits.union(mut b: Bits, ref: [u32], can: [u32], ends: [u32]) {
     }
 }
 
-/// One column a number.
+/// One column a number, all sentences in one go, and only for the words that the reference sentence has. Between them
+/// the columns stay as they are; on the way back such a column lets nothing but a step to the left stop it, and any
+/// more of them change nothing.
 @overflow(wrap)
-fn short(masks: [u64], mut columns: [u64], rows: u64, can: [u32]) -> u64 {
+fn short(masks: [u64], known: [u32], places: [u64], mut same: [u64], mut where: [u64], mut columns: [u64], rows: u64) -> u64 {
+    let n: u64 = 0
+    for j in 0..known.len() {
+        let m = masks[known[j].to_u64()]
+        same[n] = m
+        where[n] = places[j]
+        n += if m != 0 { 1u64 } else { 0u64 }
+    }
     let v = std.u64.MAX
-    for j in 0..can.len() {
-        let m = masks[can[j].to_u64()]
+    let before: u64 = 0
+    for k in 0..n {
+        let m = same[k]
+        // another sentence starts anew
+        if (where[k] ^ before) << 1 >> 41 != 0 { v = std.u64.MAX }
+        before = where[k]
         v = (v + (v & m)) | v & ~m
-        columns[j] = v
+        columns[k] = v
     }
     let found: u64 = 0
-    let below = first_bits(rows)
-    let j = can.len()
-    while j > 0 {
-        j -= 1
-        let m = masks[can[j].to_u64()]
+    let below: u64 = 0
+    let next = LAST
+    while n > 0 {
+        n -= 1
+        let m = same[n]
+        let p = where[n] & ~LAST
+        if (p ^ next) >> 40 != 0 { below = first_bits(rows) }
         // up to the next row where the words are the same or the way goes left
-        let stops = (~columns[j] | m) & below
-        if stops == 0 { break }
-        let stop = 1u64 << (63 - stops.leading_zeros())
-        found |= stop & m
-        below = (stop - 1) | stop & ~m
+        let here = if p != where[n] || p + 1 == next { m } else { 0 }
+        next = p
+        let stops = (~columns[n] | here) & below
+        // that row and all above it; none if there is no such row
+        let rest = if stops == 0 { 0 } else { std.u64.MAX >> (stops.leading_zeros() & 63) }
+        let hit = (rest ^ rest >> 1) & m
+        found |= hit
+        below = rest ^ hit
     }
     found
 }

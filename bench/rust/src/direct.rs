@@ -76,11 +76,18 @@ fn score_ngrams(target: &HashMap<Vec<String>, u64>, prediction: &HashMap<Vec<Str
 }
 
 fn lcs_table(a: &[String], b: &[String]) -> Vec<Vec<u64>> {
-    let mut t = vec![vec![0u64; b.len() + 1]; a.len() + 1];
-    for i in 1..=a.len() {
+    let mut t = Vec::with_capacity(a.len() + 1);
+    t.push(vec![0u64; b.len() + 1]);
+    for w in a {
+        let mut row = Vec::with_capacity(b.len() + 1);
+        row.push(0);
+        let above: &Vec<u64> = &t[t.len() - 1];
+        let mut left = 0;
         for j in 1..=b.len() {
-            t[i][j] = if a[i - 1] == b[j - 1] { t[i - 1][j - 1] + 1 } else { t[i - 1][j].max(t[i][j - 1]) }
+            left = if *w == b[j - 1] { above[j - 1] + 1 } else { above[j].max(left) };
+            row.push(left)
         }
+        t.push(row)
     }
     t
 }

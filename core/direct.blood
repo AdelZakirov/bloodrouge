@@ -92,12 +92,22 @@ fn score_ngrams(target: Map<Vec<str>, u64>, prediction: Map<Vec<str>, u64>) -> b
     bloodrouge.Score.of(hits, std.num.max(in_target, 1), std.num.max(in_prediction, 1))
 }
 
+/// Each row is made as it is filled.
 fn lcs_table(ref: [str], can: [str]) -> Vec<Vec<u64>> {
-    let t: Vec<Vec<u64>> = Vec.filled(ref.len() + 1, Vec.filled(can.len() + 1, 0u64))
-    for i in 1..=ref.len() {
-        for j in 1..=can.len() {
-            t[i][j] = if ref[i - 1] == can[j - 1] { t[i - 1][j - 1] + 1 } else { std.num.max(t[i - 1][j], t[i][j - 1]) }
+    let t: Vec<Vec<u64>> = Vec.with_capacity(ref.len() + 1)
+    t.push(Vec.filled(can.len() + 1, 0u64))
+    for w in ref {
+        let row = Vec.with_capacity<u64>(can.len() + 1)
+        row.push(0)
+        {
+            let above = t[t.len() - 1].view_of()
+            let left: u64 = 0
+            for j in 1..=can.len() {
+                left = if w == can[j - 1] { above[j - 1] + 1 } else { std.num.max(above[j], left) }
+                row.push(left)
+            }
         }
+        t.push(move row)
     }
     t
 }
