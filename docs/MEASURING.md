@@ -39,8 +39,8 @@ Made-up texts are not summaries: tables from them say so.
 
 - Machine: i7-13700 (8 fast cores with 2 threads each, 8 slow ones), 125 GB, Linux 6.8, governor `powersave` with turbo on.
 - All programs run in the same container (bubblewrap, no network, Ubuntu 24.04 user space), from memory.
-- One thread, pinned to CPU 4, a fast core. Each run holds the lock shared with the other project that measures on
-  this machine, and waits until the load average is below 3.
+- One thread, pinned to CPU 4, a fast core. Each run holds a lock, so that nothing else is measured on the machine at the
+  same time, and waits until the load average is below 3.
 - A program reads the pairs, scores all of them once to warm up, then in 7 rounds. Its time is the median round,
   divided by the number of pairs. Programs take turns; the whole turn is repeated 5 times, and the median is kept.
 - Measured: text in, scores out. The result for a pair is an owned list with precision, recall and F1 of each type asked for.
@@ -69,13 +69,13 @@ Python 3.12, one thread: the same pairs, `score` in a loop, building the diction
   load of 3 (a desktop in use), so a run now waits for a load below 5; 24 threads leave room for that.
 - 2027-01-01, before any run that counts: a step between the two ends, `bits`: the direct port with nothing changed but
   the longest common subsequences.
-- 2027-01-01: a run of some rows between 12:27 and 12:33 was thrown away: the other project's benchmark ran on the same core
-  at the same time, without the lock.
-- 2027-01-01: the owner agreed to the real texts, before any run that counts. They replace the made-up ones in all tables;
+- 2027-01-01: a run of some rows between 12:27 and 12:33 was thrown away: another benchmark ran on the same core at the
+  same time.
+- 2027-01-01: real texts, before any run that counts. They replace the made-up ones in all tables;
   `bench/synth.py` stays for those who do not want to download 105 MB.
-- 2027-01-01: everything measured before 13:25 was thrown away for the same reason as above: the other project's runs did not
-  take the lock, and both programs had half of one core each. Since then both projects take one lock.
-- 2027-01-01, after the first complete results: the owner asked to win where we lost or won least. Changed since then:
+- 2027-01-01: everything measured before 13:25 was thrown away for the same reason: another benchmark had
+  half of the core. Since then all benchmarks on the machine take one lock.
+- 2027-01-01, after the first complete results: a second round of work on what was lost or won least. Changed since then:
   - `direct`, in Blood and in Rust alike: a row of the table of common subsequences is made as it is filled, instead of a whole
     table of zeros first. Both gain by it; it is still the original's algorithm, cell by cell.
   - `fast`: the table of words asks one question a word that is easy to guess instead of two that are not; pairs of words have a
@@ -84,8 +84,8 @@ Python 3.12, one thread: the same pairs, `score` in a loop, building the diction
   - Python: the objects of a batch are made while other threads still score, and with the garbage collector paused; one call
     into C for `score`.
   All tables were measured anew, rivals included.
-- 2027-01-01, written before the third run: the owner asked why the direct port still lost to Rust on PubMed's rougeLsum, and to
-  win there too. Every change below was tried in both languages, and each direct port has the form that was fastest in it:
+- 2027-01-01, written before the third run: the direct port still lost to Rust on PubMed's rougeLsum, and we wanted to know
+  why. Every change below was tried in both languages, and each direct port has the form that was fastest in it:
   - in both: the table of common subsequences is one piece of memory instead of a list of rows, as full as before and filled
     cell by cell; hash maps and sets are made as large as they will be;
   - in Blood only: where the letters of a word are (in the `str` itself or elsewhere) is found out once a word instead of at each

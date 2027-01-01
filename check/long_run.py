@@ -2,7 +2,7 @@
 
     python check/long_run.py
 """
-import gc, multiprocessing, os, random, threading
+import gc, multiprocessing, os, random, subprocess, threading
 
 from bloodrouge import rouge_scorer
 
@@ -14,7 +14,7 @@ TEXTS += [t + "\ud800" for t in TEXTS[:50]] + ["long" * 20 + " b", "", "a " * 50
 
 def size():
     gc.collect()
-    return int(open("/proc/self/statm").read().split()[1]) * os.sysconf("SC_PAGE_SIZE") // 1024
+    return int(subprocess.run(["ps", "-o", "rss=", "-p", str(os.getpid())], capture_output=True, text=True, check=True).stdout)
 
 
 def everything(scorer):

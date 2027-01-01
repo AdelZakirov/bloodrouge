@@ -91,7 +91,7 @@ def main():
     ap.add_argument("--pairs", type=int, default=100000)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--jobs", type=int, default=8)
-    ap.add_argument("--words")
+    ap.add_argument("--words", help="a list of words: JSON, or text with white space between them")
     ap.add_argument("--file")
     ap.add_argument("--long", action="store_true")
     a = ap.parse_args()
@@ -103,8 +103,9 @@ def main():
         GIVEN.extend(read(a.file))
         jobs = [(i, 50) for i in range(0, len(GIVEN), 50)]
     else:
-        WORDS.extend(json.load(open(a.words)))
-    with multiprocessing.Pool(a.jobs) as pool:
+        text = open(a.words).read()
+        WORDS.extend(json.loads(text) if a.words.endswith(".json") else text.split())
+    with multiprocessing.get_context("fork").Pool(a.jobs) as pool:
         for i, bad in enumerate(pool.imap_unordered(work, jobs)):
             if bad:
                 print(bad)

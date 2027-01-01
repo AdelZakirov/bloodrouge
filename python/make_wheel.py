@@ -1,18 +1,21 @@
-"""Builds the wheel for Linux on x86-64, glibc 2.17 and later, Python 3.10 and later.
+"""Builds the wheel for this machine, Python 3.10 and later: Linux on x86-64 with glibc 2.17 and later, or macOS on Apple silicon.
 
     python python/make_wheel.py OUT_DIR
 
-Needs `blood` 0.0.28, `clang-18` with lld (or those named by CC and LD), and the headers of Python in PYTHON_INCLUDE.
+Needs `blood` 0.0.28 and the headers of Python (PYTHON_INCLUDE, if they are not where Python says); on Linux `clang-18` with
+lld, or those named by CC and LD; on macOS Apple's command line tools.
 """
 import base64, hashlib, os, re, subprocess, sys, sysconfig, tempfile, zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CC = os.environ.get("CC", "clang-18")
+MAC = sys.platform == "darwin"
+CC = os.environ.get("CC", "clang" if MAC else "clang-18")
 LD = os.environ.get("LD", "/usr/bin/ld.lld")
 INCLUDE = os.environ.get("PYTHON_INCLUDE", sysconfig.get_paths()["include"])
 BLOOD = Path(os.environ.get("BLOOD_HOME", "/opt/blood"))
-TAG = "cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64"
+MACOS = "15.0"  # the oldest that Blood 0.0.28 names
+TAG = f"cp310-abi3-macosx_{MACOS.replace('.', '_')}_arm64" if MAC else "cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64"
 
 # What the core takes from the C library, and since when it is there. The linker gets empty libraries made from this
 # list, so that the module asks for nothing newer than glibc 2.17, whatever the machine has that builds it.
@@ -40,6 +43,22 @@ def run(*cmd):
 def build(tmp):
     run("blood", "build", "bloodrouge", "--release", "--lto", "thin", "--emit", "staticlib", "--rt-prefix", "bloodrouge",
         "--emit-header", tmp / "bloodrouge.h", "-o", tmp / "core.a")
+    return link_mac(tmp) if MAC else link_linux(tmp)
+
+
+def link_mac(tmp):
+    out = tmp / "_core.abi3.so"
+    run(CC, "-O2", "-Wall", "-Wextra", "-fvisibility=hidden", f"-mmacosx-version-min={MACOS}", "-bundle", "-undefined", "dynamic_lookup", "-Wl,-dead_strip", "-Wl,-x",
+        "-I", tmp, "-I", INCLUDE, ROOT / "python/core.c", tmp / "core.a", "-o", out)
+    # `dynamic_lookup` lets any missing name pass, so look: only Python's may be looked up when the module is loaded
+    missing = subprocess.run(["nm", "-m", "-u", str(out)], capture_output=True, text=True, check=True).stdout
+    unknown = [line for line in missing.splitlines() if "dynamically looked up" in line and not re.search(r" __?Py", line)]
+    if unknown:
+        sys.exit(f"names that nobody has: {unknown}")
+    return out
+
+
+def link_linux(tmp):
     objects = []
     for c in ("core", "old_glibc"):
         objects.append(tmp / f"{c}.o")
@@ -103,6 +122,7 @@ Requires-Dist: numpy
 Provides-Extra: nltk
 Requires-Dist: nltk; extra == "nltk"
 Classifier: Operating System :: POSIX :: Linux
+Classifier: Operating System :: MacOS :: MacOS X
 Classifier: Programming Language :: Python :: 3
 Classifier: Topic :: Scientific/Engineering :: Artificial Intelligence
 Description-Content-Type: text/markdown

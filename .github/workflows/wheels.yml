@@ -1,0 +1,97 @@
+name: wheels
+# Every push builds both wheels and checks them against Google's rouge-score on the oldest and newest Python and one
+# between. A tag v<version> then publishes these same files on PyPI (trusted publishing, no stored token).
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+permissions:
+  contents: read
+env:
+  BLOOD: 0.0.28
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            archive: linux-x86_64
+            sha256: 6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b
+          - os: macos-15
+            archive: macos-arm64
+            sha256: 67037f4b13d6e8eacfd9f320dac2a02f9f6fe393263bed06d02ba281db2d9ee1
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-18 lld-18 llvm-18
+          echo "BLOOD_CC=/usr/bin/clang-18" >> "$GITHUB_ENV"
+          echo "LD=/usr/bin/ld.lld-18" >> "$GITHUB_ENV"
+          mkdir -p "$HOME/lld" && ln -s /usr/bin/ld.lld-18 "$HOME/lld/ld.lld" && echo "$HOME/lld" >> "$GITHUB_PATH"
+      - name: Blood
+        run: |
+          curl -fsSL -o blood.tar.gz "https://github.com/anomalyco/blood/releases/download/v$BLOOD/blood-$BLOOD-${{ matrix.archive }}.tar.gz"
+          echo "${{ matrix.sha256 }}  blood.tar.gz" | shasum -a 256 -c -
+          mkdir "$HOME/blood" && tar -xzf blood.tar.gz -C "$HOME/blood" && rm blood.tar.gz
+          echo "$HOME/blood" >> "$GITHUB_PATH"
+          echo "BLOOD_HOME=$HOME/blood" >> "$GITHUB_ENV"
+      - run: blood test
+      - run: python python/make_wheel.py dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.archive }}
+          path: dist/*.whl
+  check:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+        python: ["3.10", "3.12", "3.14"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: |
+          pip install --find-links dist "bloodrouge[nltk]" rouge-score==0.1.2 nltk==3.10.4 absl-py
+          python -m nltk.downloader -q punkt_tab words
+      - run: python check/edges.py
+      - run: python check/random_pairs.py --pairs 5000 --jobs 4 --words ~/nltk_data/corpora/words/en
+      - run: python check/random_pairs.py --pairs 100 --long --jobs 4 --words ~/nltk_data/corpora/words/en
+      - run: python check/stems.py --jobs 4 --random 200000 ~/nltk_data/corpora/words/en
+      - run: python check/characters.py
+      - run: python check/long_run.py
+      - name: the tests of the original
+        run: |
+          git init -q google-research && cd google-research
+          git remote add origin https://github.com/google-research/google-research
+          git sparse-checkout set rouge
+          git fetch -q --depth 1 --filter=blob:none origin c44fd359ce786bf536bf25f1add33835474b1036
+          git checkout -q FETCH_HEAD && cd ..
+          python check/originals.py google-research/rouge
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: check
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: ls dist/*-"${GITHUB_REF_NAME#v}"-*.whl
+      - uses: pypa/gh-action-pypi-publish@release/v1

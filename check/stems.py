@@ -39,7 +39,7 @@ def main():
         text = open(path).read()
         words.update(w for entry in (json.loads(text) if path.endswith(".json") else text.split()) for w in re.findall("[a-z0-9]+", entry.lower()))
     words = sorted(words)
-    with multiprocessing.Pool(a.jobs) as pool:
+    with multiprocessing.get_context("fork").Pool(a.jobs) as pool:
         for bad in list(pool.imap(work, [words[i : i + 5000] for i in range(0, len(words), 5000)])) + list(pool.imap(made_up, range(a.random // 5000))):
             if bad:
                 sys.exit(bad)

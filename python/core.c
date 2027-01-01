@@ -397,11 +397,13 @@ static PyType_Slot scorer_slots[] = {{Py_tp_new, Scorer_new}, {Py_tp_dealloc, Sc
 static PyType_Spec scorer_spec = {"bloodrouge._core.Scorer", sizeof(Scorer), 0, Py_TPFLAGS_DEFAULT, scorer_slots};
 
 static int start(PyObject *m) {
+#ifdef __x86_64__
     __builtin_cpu_init();
     if (!__builtin_cpu_supports("avx2") || !__builtin_cpu_supports("bmi2") || !__builtin_cpu_supports("fma")) {
         PyErr_SetString(PyExc_ImportError, "bloodrouge needs a processor with AVX2, BMI2 and FMA (x86-64-v3, from about 2013 on)");
         return -1;
     }
+#endif
     PyObject *type = PyType_FromSpec(&scorer_spec);
     int bad = !type || PyModule_AddObjectRef(m, "Scorer", type) < 0;
     Py_XDECREF(type);
