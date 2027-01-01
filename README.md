@@ -26,14 +26,14 @@ together. The texts are 2,000 real pairs from each test set; `rouge-score-rs` is
 
 | | rouge-score | rapidrouge | rouge-score-rs | bloodrouge | against rouge-score-rs |
 |---|---|---|---|---|---|
-| XSum | 155 (479) | 31.9 (44.9) | 3.80 (8.23) | **0.87 (1.14)** | 4.4× (7.2×) |
-| CNN/DailyMail | 771 (1665) | 111 (142) | 14.7 (28.7) | **2.22 (3.06)** | 6.6× (9.4×) |
-| PubMed | 4772 (7282) | 253 (330) | 54.3 (90.3) | **5.48 (7.60)** | 9.9× (12×) |
+| XSum | 155 (477) | 31.8 (44.9) | 3.83 (8.24) | **0.87 (1.13)** | 4.4× (7.3×) |
+| CNN/DailyMail | 769 (1668) | 111 (142) | 14.7 (28.7) | **2.20 (3.07)** | 6.7× (9.4×) |
+| PubMed | 4771 (7274) | 254 (331) | 54.4 (90.3) | **5.46 (7.60)** | 10× (12×) |
 
-- For one type alone without stemming the gain is smaller, natively 4.3 to 5.6 times for rouge1, rouge2 and rougeL.
-- So it is on many threads, where one thread makes the Python objects of the answer: 2.8 to 8.4 times with 24.
+- For one type alone without stemming the gain is smaller, natively 4.2 to 5.7 times for rouge1, rouge2 and rougeL.
+- So it is on many threads, where one thread makes the Python objects of the answer: 3.2 to 8.0 times with 24.
   For short texts 8 threads are as good as 24, or better.
-- `BootstrapAggregator` takes 32 ms where the others take 179 (2,000 scores of four types).
+- `BootstrapAggregator` takes 32 ms where the others take 178 (2,000 scores of four types).
 - rougeLsum of two texts of 20,000 words without a line break: 4 MB of memory instead of 1.5 GB. Such texts are rare.
 
 All tables are in [docs/RESULTS.md](docs/RESULTS.md), the rules of measuring in [docs/MEASURING.md](docs/MEASURING.md).
