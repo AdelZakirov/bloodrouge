@@ -6,7 +6,7 @@ namespace bloodrouge.direct
 
 /// Lower case, as far as a token can tell: of all characters beyond ASCII only the Kelvin sign and the capital I with
 /// a dot have a letter a-z in their small form (the latter followed by a combining dot).
-fn lower(text: [u8]) -> Vec<u8> {
+pub fn lower(text: [u8]) -> Vec<u8> {
     let out = Vec.with_capacity<u8>(text.len())
     let i: u64 = 0
     while i < text.len() {
@@ -147,7 +147,7 @@ fn counts(sentences: Vec<Vec<str>>) -> Map<str, u64> {
     m
 }
 
-fn summary_level_lcs(target: Vec<Vec<str>>, prediction: Vec<Vec<str>>) -> bloodrouge.Score {
+pub fn summary_level_lcs(target: Vec<Vec<str>>, prediction: Vec<Vec<str>>) -> bloodrouge.Score {
     let m: u64 = 0
     for s in target { m += s.len() }
     let n: u64 = 0

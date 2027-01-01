@@ -1,0 +1,53 @@
+namespace bloodrouge
+
+/// A text of few different words, so that much is repeated, in lines, with characters beyond ASCII.
+fn made_up(mut r: std.rand.Rng, words: u64, variety: u64, lines: bool) -> str {
+    let s = ""
+    for _ in 0..words {
+        let k = r.below(variety)
+        s.push(match k % 9 {
+            0 => "Running",
+            1 => "relational",
+            2 => "a",
+            3 => "\u{212a}ing",
+            4 => "x\u{130}y",
+            5 => "averyverylongwordindeed",
+            6 => "hopping",
+            7 => "caf\u{e9}s",
+            _ => "w",
+        })
+        s.push("$k")
+        s.push(match r.below(12) { 0 => if lines { "\n" } else { ", " }, 1 => "\u{2019}s ", 2 => "--", _ => " " })
+    }
+    s
+}
+
+fn all_kinds() -> Vec<Kind> { [.N { n: 1 }, .N { n: 2 }, .N { n: 3 }, .N { n: 9 }, .L, .Lsum] }
+
+test "scores are those of the direct port" {
+    let r = std.rand.seeded(7)
+    for stemmer in [false, true] {
+        let s = Scorer.new(stemmer)
+        for round in 0..600u64 {
+            let size = [3u64, 20, 70, 300][round % 4]
+            let variety = [2u64, 9, 50, 400][round / 4 % 4]
+            let a = made_up(mut r, r.below(size), variety, round % 3 != 0)
+            let b = made_up(mut r, r.below(size), variety, round % 5 != 0)
+            assert s.score(all_kinds(), a, b) == bloodrouge.direct.score(all_kinds(), stemmer, a, b)
+        }
+    }
+}
+
+test "a text of any length and bytes that are no text" {
+    let r = std.rand.seeded(8)
+    let s = Scorer.new(false)
+    for n in 0..400u64 {
+        let pair: Vec<Vec<u8>> = []
+        for _ in 0..2u64 {
+            let t: Vec<u8> = []
+            for _ in 0..n { t.push([32u8, 97, 98, 10, 65, 48, 226, 132, 170, 196, 176, 237, 160][r.below(13)]) }
+            pair.push(move t)
+        }
+        assert s.score(all_kinds(), pair[0], pair[1]) == bloodrouge.direct.score(all_kinds(), false, pair[0], pair[1])
+    }
+}

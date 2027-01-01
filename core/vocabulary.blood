@@ -1,0 +1,125 @@
+namespace bloodrouge.vocabulary
+
+/// A word of up to 16 letters in two numbers, its letters in order and zeros after them. Letters are ASCII, so the
+/// top bit of `hi` is free: it marks a longer word, `lo` being its number in `longs`.
+@derive(Copy, Eq)
+pub struct Key { pub lo: u64, pub hi: u64 }
+
+@derive(Copy)
+struct Slot { lo: u64, hi: u64, turn: u32, id: u32 }
+
+/// Gives the words of a reference numbers from 1 on, and finds them again for the words of a prediction. An open hash
+/// table, emptied by going to the next turn.
+pub struct Vocabulary {
+    slots: Vec<Slot>
+    shift: u64
+    turn: u32
+    pub size: u32
+    longs: Map<Vec<u8>, u64>
+}
+
+/// The last stems worked out, each in the one place its word may have.
+pub struct Stems { slots: Vec<(Key, Key)> }
+
+const STEM_BITS: u64 = 12
+const LONG: u64 = 0x8000000000000000
+const MASKS: [u64; 9] = [0, 0xff, 0xffff, 0xffffff, 0xffffffff, 0xffffffffff, 0xffffffffffff, 0xffffffffffffff, 0xffffffffffffffff]
+
+pub fn Vocabulary.new() -> Vocabulary { Vocabulary { slots: Vec.filled(1024, Slot { lo: 0, hi: 0, turn: 0, id: 0 }), shift: 54, turn: 0, size: 0, longs: Map.new() } }
+
+pub fn Stems.new() -> Stems { Stems { slots: Vec.filled(1u64 << STEM_BITS, (Key { lo: 0, hi: 0 }, Key { lo: 0, hi: 0 })) } }
+
+/// Forgets all words and makes room for `words` new ones.
+pub fn Vocabulary.start(mut v: Vocabulary, words: u64) {
+    if words * 2 > v.slots.len() || v.turn == std.u32.MAX {
+        let bits = 64 - (std.num.max(words, 512) * 2 - 1).leading_zeros()
+        v.slots = Vec.filled(1u64 << bits, Slot { lo: 0, hi: 0, turn: 0, id: 0 })
+        v.shift = 64 - bits
+        v.turn = 0
+    }
+    v.turn += 1
+    v.size = 0
+    if !v.longs.is_empty() { v.longs.clear() }
+}
+
+@inline
+@overflow(wrap)
+fn mix(k: Key) -> u64 { (k.lo ^ k.hi * 0x9e3779b97f4a7c15) * 0xd6e8feb86659fd93 }
+
+/// The number of a word of the reference, a new one if it is new.
+@inline
+@overflow(wrap)
+pub fn Vocabulary.add(mut v: Vocabulary, k: Key) -> u32 {
+    let last = v.slots.len() - 1
+    let i = mix(k) >> v.shift
+    while v.slots[i].turn == v.turn {
+        if v.slots[i].lo == k.lo && v.slots[i].hi == k.hi { return v.slots[i].id }
+        i = (i + 1) & last
+    }
+    v.size += 1
+    v.slots[i] = Slot { lo: k.lo, hi: k.hi, turn: v.turn, id: v.size }
+    v.size
+}
+
+/// The number of a word, or 0 if the reference has no such word.
+@inline
+@overflow(wrap)
+pub fn Vocabulary.find(v: Vocabulary, k: Key) -> u32 {
+    let last = v.slots.len() - 1
+    let i = mix(k) >> v.shift
+    while v.slots[i].turn == v.turn {
+        if v.slots[i].lo == k.lo && v.slots[i].hi == k.hi { return v.slots[i].id }
+        i = (i + 1) & last
+    }
+    0
+}
+
+/// The key of the word at `from..to`; 16 bytes from `from` on can be read.
+@inline
+fn Vocabulary.key(mut v: Vocabulary, low: [u8], from: u64, to: u64) -> Key {
+    let n = to - from
+    if n > 16 { return v.long(low[from..to]) }
+    Key { lo: std.bytes.load_u64_le(low, from) & MASKS[std.num.min(n, 8)], hi: std.bytes.load_u64_le(low, from + 8) & MASKS[std.num.max(n, 8) - 8] }
+}
+
+@inline(never)
+fn Vocabulary.long(mut v: Vocabulary, word: [u8]) -> Key {
+    let at = v.longs.index_of_slice_opt(word) ?? v.longs.put(word.to_vec(), 0)
+    Key { lo: at, hi: LONG }
+}
+
+fn key_of(mut v: Vocabulary, word: [u8]) -> Key {
+    if word.len() > 16 { return v.long(word) }
+    let padded: [u8; 16] = [0; 16]
+    for i in 0..word.len() { padded[i] = word[i] }
+    Key { lo: std.bytes.load_u64_le(padded, 0), hi: std.bytes.load_u64_le(padded, 8) }
+}
+
+@inline(never)
+fn stem_of(mut v: Vocabulary, word: [u8]) -> Key { key_of(mut v, bloodrouge.porter.stem(std.bytes.to_str_ascii(word) ?? "")) }
+
+/// The key of the stem of a word.
+@inline
+@overflow(wrap)
+fn Stems.key(mut s: Stems, mut v: Vocabulary, low: [u8], from: u64, to: u64, keep: bool) -> Key {
+    let k = v.key(low, from, to)
+    if to - from <= 3 { return k }
+    if !keep || to - from > 16 { return stem_of(mut v, low[from..to]) }
+    let i = mix(k) >> (64 - STEM_BITS)
+    if s.slots[i].0.lo == k.lo && s.slots[i].0.hi == k.hi { return s.slots[i].1 }
+    let stem = stem_of(mut v, low[from..to])
+    s.slots[i] = (k, stem)
+    stem
+}
+
+/// The numbers of the words of a text; `add` for the reference, which comes first.
+pub fn number(w: bloodrouge.scan.Words, mut v: Vocabulary, mut s: Stems, stemmer: bool, keep: bool, add: bool, mut out: Vec<u32>) {
+    out.clear()
+    let low = w.low.view_of()
+    for i in 0..w.count {
+        let from = w.edges[2 * i].to_u64()
+        let to = w.edges[2 * i + 1].to_u64()
+        let k = if stemmer { s.key(mut v, low, from, to, keep) } else { v.key(low, from, to) }
+        out.push(if add { v.add(k) } else { v.find(k) })
+    }
+}

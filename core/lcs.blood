@@ -1,0 +1,158 @@
+// Kernel: longest common subsequences, 64 cells of a column at a time (Hyyrö, 2004), and Google's way back through them.
+// Reference: core/direct.blood#lcs_ind
+// Test: core/scorer_tests.blood#the way back is that of the direct port
+//
+// t[i][j] is the length for the first i words of the reference and the first j of the prediction. A column j is kept
+// as bits: bit i-1 is 0 where t[i][j] = t[i-1][j] + 1. Google's way back goes, on a mismatch, left if
+// t[i][j-1] > t[i-1][j], else up. On a mismatch t[i][j] is the larger of the two, and neither is smaller by more than
+// one, so that is: left if the bit is 0, else up. One bit a cell is all it needs.
+namespace bloodrouge.lcs
+
+pub struct Bits {
+    /// For each word number, where it stands among the 64 words of the reference at hand; all 0 in between.
+    masks: Vec<u64>
+    columns: Vec<u64>
+    carry: Vec<bool>
+    /// The answer of `union`: a bit for each word of the reference sentence.
+    pub found: Vec<u64>
+}
+
+pub fn Bits.new() -> Bits { Bits { masks: [], columns: [], carry: [], found: [] } }
+
+/// Makes room for word numbers up to `size`.
+pub fn Bits.start(mut b: Bits, size: u32) {
+    while b.masks.len() <= size.to_u64() { b.masks.push(0) }
+}
+
+@overflow(wrap)
+fn mark(mut masks: [u64], words: [u32]) {
+    for i in 0..words.len() { masks[words[i].to_u64()] |= 1u64 << i }
+}
+
+fn unmark(mut masks: [u64], words: [u32]) {
+    for w in words { masks[w.to_u64()] = 0 }
+}
+
+fn first_bits(n: u64) -> u64 { if n >= 64 { std.u64.MAX } else { (1u64 << n) - 1 } }
+
+/// The length of the longest common subsequence.
+@overflow(wrap)
+pub fn Bits.length(mut b: Bits, ref: [u32], can: [u32]) -> u64 {
+    let total: u64 = 0
+    let many = ref.len() > 64
+    if many { b.carry = Vec.filled(can.len(), false) }
+    let from: u64 = 0
+    while from < ref.len() {
+        let words = ref[from..std.num.min(from + 64, ref.len())]
+        mark(mut b.masks.view_of_mut(), words)
+        let v = std.u64.MAX
+        if many {
+            for j in 0..can.len() {
+                let m = b.masks[can[j].to_u64()]
+                let (sum, over) = v.carrying_add(v & m, b.carry[j])
+                b.carry[j] = over
+                v = sum | v & ~m
+            }
+        } else {
+            for c in can {
+                let m = b.masks[c.to_u64()]
+                v = (v + (v & m)) | v & ~m
+            }
+        }
+        total += (~v).popcount()
+        unmark(mut b.masks.view_of_mut(), words)
+        from += 64
+    }
+    total
+}
+
+/// Which words of a reference sentence are in the chosen common subsequence with any of the sentences of the
+/// prediction; `ends` says where those end in `can`.
+pub fn Bits.union(mut b: Bits, ref: [u32], can: [u32], ends: [u32]) {
+    b.found.clear()
+    if ref.len() <= 64 {
+        mark(mut b.masks.view_of_mut(), ref)
+        while b.columns.len() < can.len() { b.columns.push(0) }
+        let found: u64 = 0
+        let from: u64 = 0
+        for e in ends {
+            found |= short(b.masks, mut b.columns.view_of_mut(), ref.len(), can[from..e.to_u64()])
+            from = e.to_u64()
+        }
+        b.found.push(found)
+        unmark(mut b.masks.view_of_mut(), ref)
+        return
+    }
+    for _ in 0..(ref.len() + 63) / 64 { b.found.push(0) }
+    let from: u64 = 0
+    for e in ends {
+        b.long(ref, can[from..e.to_u64()])
+        from = e.to_u64()
+    }
+}
+
+/// One column a number.
+@overflow(wrap)
+fn short(masks: [u64], mut columns: [u64], rows: u64, can: [u32]) -> u64 {
+    let v = std.u64.MAX
+    for j in 0..can.len() {
+        let m = masks[can[j].to_u64()]
+        v = (v + (v & m)) | v & ~m
+        columns[j] = v
+    }
+    let found: u64 = 0
+    let below = first_bits(rows)
+    let j = can.len()
+    while j > 0 {
+        j -= 1
+        let m = masks[can[j].to_u64()]
+        // up to the next row where the words are the same or the way goes left
+        let stops = (~columns[j] | m) & below
+        if stops == 0 { break }
+        let stop = 1u64 << (63 - stops.leading_zeros())
+        found |= stop & m
+        below = (stop - 1) | stop & ~m
+    }
+    found
+}
+
+/// The same for a reference sentence of more than 64 words, in blocks of 64 rows.
+@overflow(wrap)
+fn Bits.long(mut b: Bits, ref: [u32], can: [u32]) {
+    let n = can.len()
+    let blocks = (ref.len() + 63) / 64
+    if b.columns.len() < blocks * n { b.columns = Vec.filled(blocks * n, 0u64) }
+    b.carry = Vec.filled(n, false)
+    for k in 0..blocks {
+        let words = ref[k * 64..std.num.min(k * 64 + 64, ref.len())]
+        mark(mut b.masks.view_of_mut(), words)
+        let v = std.u64.MAX
+        for j in 0..n {
+            let m = b.masks[can[j].to_u64()]
+            let (sum, over) = v.carrying_add(v & m, b.carry[j])
+            b.carry[j] = over
+            v = sum | v & ~m
+            b.columns[k * n + j] = v
+        }
+        unmark(mut b.masks.view_of_mut(), words)
+    }
+    let j = n
+    let k = blocks
+    while k > 0 && j > 0 {
+        k -= 1
+        let words = ref[k * 64..std.num.min(k * 64 + 64, ref.len())]
+        mark(mut b.masks.view_of_mut(), words)
+        let below = first_bits(words.len())
+        while j > 0 {
+            let m = b.masks[can[j - 1].to_u64()]
+            let stops = (~b.columns[k * n + j - 1] | m) & below
+            // further up, in the next block, and still in this column
+            if stops == 0 { break }
+            let stop = 1u64 << (63 - stops.leading_zeros())
+            b.found[k] |= stop & m
+            below = (stop - 1) | stop & ~m
+            j -= 1
+        }
+        unmark(mut b.masks.view_of_mut(), words)
+    }
+}

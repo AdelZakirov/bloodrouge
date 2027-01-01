@@ -1,0 +1,95 @@
+// Kernel: Words.scan finds lower-cased runs of a-z and 0-9 by SIMD, 64 bytes at a time.
+// Reference: core/direct.blood#tokenize
+// Test: core/scorer_tests.blood#words are those of the direct port
+namespace bloodrouge.scan
+
+/// Zero bytes after the text, so that a word can be read 16 bytes at a time.
+const PAD: u64 = 64
+
+/// Where the words of a text are. Kept from one text to the next, so that scanning takes no memory.
+pub struct Words {
+    /// The text, each byte with bit 0x20 set: letters are small, digits are themselves, the rest does not matter.
+    pub low: Vec<u8>
+    /// Start and end of each word in turn; only the first `2 * count` are meant.
+    pub edges: Vec<u32>
+    pub count: u64
+    /// For each line with words, how many words there are up to its end.
+    pub ends: Vec<u32>
+}
+
+pub fn Words.new() -> Words { Words { low: [], edges: [], count: 0, ends: [] } }
+
+/// Finds the words of a text of less than 4 GiB.
+pub fn Words.scan(mut w: Words, text: [u8]) {
+    let n = text.len()
+    if w.low.len() < n + PAD * 2 {
+        w.low = Vec.filled(n * 2 + PAD * 2, 0u8)
+        w.edges = Vec.filled(n * 2 + PAD * 2, 0u32)
+    }
+    let (count, odd) = pass(text, mut w.low.view_of_mut(), mut w.edges.view_of_mut(), mut w.ends)
+    w.count = count
+    if odd {
+        // perhaps a character beyond ASCII that has a letter a-z in its small form
+        let (count, _) = pass(bloodrouge.direct.lower(text), mut w.low.view_of_mut(), mut w.edges.view_of_mut(), mut w.ends)
+        w.count = count
+    }
+}
+
+/// How many words there are, and whether the text may have to be lower-cased by characters first.
+@overflow(wrap)
+fn pass(text: [u8], mut low: [u8], mut edges: [u32], mut ends: Vec<u32>) -> (u64, bool) {
+    let n = text.len()
+    ends.clear()
+    let small = std.simd.u8x32.splat(0x20)
+    let found: u64 = 0
+    let before: u64 = 0
+    let last: u32 = 0
+    let e2 = false
+    let x84 = false
+    let c4 = false
+    let at: u64 = 0
+    while at <= n {
+        let a = if at + 32 <= n { std.simd.u8x32.load_slice(text, at) } else { std.simd.u8x32.load_tail(text, std.num.min(at, n), 0) }
+        let b = if at + 64 <= n { std.simd.u8x32.load_slice(text, at + 32) } else { std.simd.u8x32.load_tail(text, std.num.min(at + 32, n), 0) }
+        let la = a | small
+        let lb = b | small
+        std.simd.u8x32.store_slice(la, mut low, at)
+        std.simd.u8x32.store_slice(lb, mut low, at + 32)
+        let wa = (std.simd.u8x32.in_range(la, 'a', 'z') | std.simd.u8x32.in_range(a, '0', '9')).bitmask().to_u64()
+        let wb = (std.simd.u8x32.in_range(lb, 'a', 'z') | std.simd.u8x32.in_range(b, '0', '9')).bitmask().to_u64()
+        let word = wa | wb << 32
+        let edge = word ^ (word << 1 | before)
+        before = word >> 63
+        let line = std.simd.u8x32.in_range(a, '\n', '\n').bitmask().to_u64() | std.simd.u8x32.in_range(b, '\n', '\n').bitmask().to_u64() << 32
+        while line != 0 {
+            let p = line.trailing_zeros()
+            line &= line - 1
+            // a line break ends any word before it, so the edges up to here come in pairs
+            let words = ((found + (edge & (2u64 << p) - 1).popcount()) / 2).to_u32()
+            if words > last {
+                ends.push(words)
+                last = words
+            }
+        }
+        while edge != 0 {
+            edges[found] = (at + edge.trailing_zeros()).to_u32()
+            found += 1
+            edge &= edge - 1
+        }
+        let high = std.simd.u8x32.in_range(a | b, 0x80, 0xff).bitmask()
+        if high != 0 {
+            e2 = has(a, b, 0xe2) || e2
+            x84 = has(a, b, 0x84) || x84
+            c4 = has(a, b, 0xc4) || c4
+        }
+        at += 64
+    }
+    let words = (found / 2).to_u32()
+    if words > last { ends.push(words) }
+    (found / 2, (e2 && x84) || c4)
+}
+
+@inline
+fn has(a: simd<u8, 32>, b: simd<u8, 32>, c: u8) -> bool {
+    (std.simd.u8x32.in_range(a, c, c) | std.simd.u8x32.in_range(b, c, c)).any()
+}

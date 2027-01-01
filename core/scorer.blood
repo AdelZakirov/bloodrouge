@@ -1,0 +1,149 @@
+namespace bloodrouge
+
+/// Scores pairs of texts. Keeps its tables from one pair to the next, so that a pair takes no memory but the answer;
+/// for threads, one scorer each.
+pub struct Scorer {
+    stemmer: bool
+    /// Whether to remember stems; only the benchmark says no.
+    pub keep: bool
+    words: bloodrouge.scan.Words
+    vocabulary: bloodrouge.vocabulary.Vocabulary
+    stems: bloodrouge.vocabulary.Stems
+    bits: bloodrouge.lcs.Bits
+    target: Vec<u32>
+    target_ends: Vec<u32>
+    prediction: Vec<u32>
+    prediction_ends: Vec<u32>
+    /// Numbers of the n-grams that start at each place, for the largest n so far.
+    target_grams: Vec<u32>
+    prediction_grams: Vec<u32>
+    grams: bloodrouge.vocabulary.Vocabulary
+    left: Vec<u32>
+}
+
+/// How many of the units of the two texts are common.
+@derive(Copy, Eq, Show)
+pub struct Tally { pub hits: u64, pub target: u64, pub prediction: u64 }
+
+pub fn Scorer.new(stemmer: bool) -> Scorer {
+    Scorer {
+        stemmer,
+        keep: true,
+        words: bloodrouge.scan.Words.new(),
+        vocabulary: bloodrouge.vocabulary.Vocabulary.new(),
+        stems: bloodrouge.vocabulary.Stems.new(),
+        bits: bloodrouge.lcs.Bits.new(),
+        target: [],
+        target_ends: [],
+        prediction: [],
+        prediction_ends: [],
+        target_grams: [],
+        prediction_grams: [],
+        grams: bloodrouge.vocabulary.Vocabulary.new(),
+        left: [],
+    }
+}
+
+/// Scores of two texts of less than 4 GiB, in the order of `kinds`.
+pub fn Scorer.score(mut s: Scorer, kinds: [Kind], target: [u8], prediction: [u8]) -> Vec<Score> {
+    s.read(target, prediction)
+    let out = Vec.with_capacity<Score>(kinds.len())
+    for k in kinds { out.push(Score.of_tally(k, s.tally(k))) }
+    out
+}
+
+pub fn Score.of_tally(kind: Kind, t: Tally) -> Score {
+    if kind is .N { .. } { return Score.of(t.hits, std.num.max(t.target, 1), std.num.max(t.prediction, 1)) }
+    if t.target == 0 || t.prediction == 0 { return Score.zero() }
+    Score.of(t.hits, t.target, t.prediction)
+}
+
+fn Scorer.read(mut s: Scorer, target: [u8], prediction: [u8]) {
+    s.words.scan(target)
+    s.vocabulary.start(s.words.count)
+    bloodrouge.vocabulary.number(s.words, mut s.vocabulary, mut s.stems, s.stemmer, s.keep, true, mut s.target)
+    std.mem.swap(mut s.words.ends, mut s.target_ends)
+    s.words.scan(prediction)
+    bloodrouge.vocabulary.number(s.words, mut s.vocabulary, mut s.stems, s.stemmer, s.keep, false, mut s.prediction)
+    std.mem.swap(mut s.words.ends, mut s.prediction_ends)
+    s.bits.start(s.vocabulary.size)
+}
+
+pub fn Scorer.tally(mut s: Scorer, kind: Kind) -> Tally {
+    match kind {
+        .N { n } => s.common(n),
+        .L => Tally { hits: s.bits.length(s.target, s.prediction), target: s.target.len(), prediction: s.prediction.len() },
+        .Lsum => Tally { hits: s.summary(), target: s.target.len(), prediction: s.prediction.len() },
+    }
+}
+
+/// The size of the intersection of two bags: numbers from 1 to `size`, 0 being in no bag.
+fn common(mut left: Vec<u32>, a: [u32], b: [u32], size: u32) -> u64 {
+    count(mut left, a, size)
+    left[0] = 0
+    let hits: u64 = 0
+    for x in b {
+        let some = if left[x.to_u64()] > 0 { 1u32 } else { 0u32 }
+        left[x.to_u64()] -= some
+        hits += some.to_u64()
+    }
+    hits
+}
+
+fn count(mut left: Vec<u32>, a: [u32], size: u32) {
+    left.clear()
+    left.reserve(size.to_u64() + 1)
+    for _ in 0..=size { left.push(0) }
+    for x in a { left[x.to_u64()] += 1 }
+}
+
+fn Scorer.common(mut s: Scorer, n: u64) -> Tally {
+    let target = (s.target.len() + 1).saturating_sub(n)
+    let prediction = (s.prediction.len() + 1).saturating_sub(n)
+    if target == 0 || prediction == 0 { return Tally { hits: 0, target, prediction } }
+    if n == 1 { return Tally { hits: common(mut s.left, s.target, s.prediction, s.vocabulary.size), target, prediction } }
+    // an n-gram is the n-1-gram before its last word, and that word
+    s.target_grams.clear()
+    s.target_grams.append_copy(s.target)
+    s.prediction_grams.clear()
+    s.prediction_grams.append_copy(s.prediction)
+    for k in 2..=n {
+        s.grams.start(s.target.len())
+        for i in 0..=s.target.len() - k {
+            s.target_grams[i] = s.grams.add(bloodrouge.vocabulary.Key { lo: s.target_grams[i].to_u64() << 32 | s.target[i + k - 1].to_u64(), hi: 0 })
+        }
+        for i in 0..=s.prediction.len() - k {
+            let head = s.prediction_grams[i].to_u64()
+            let tail = s.prediction[i + k - 1].to_u64()
+            s.prediction_grams[i] = if head == 0 || tail == 0 { 0 } else { s.grams.find(bloodrouge.vocabulary.Key { lo: head << 32 | tail, hi: 0 }) }
+        }
+    }
+    Tally { hits: common(mut s.left, s.target_grams.view_of()[..target], s.prediction_grams.view_of()[..prediction], s.grams.size), target, prediction }
+}
+
+fn Scorer.summary(mut s: Scorer) -> u64 {
+    if s.target.is_empty() || s.prediction.is_empty() { return 0 }
+    // with one sentence each, the words chosen are one common subsequence
+    if s.target_ends.len() == 1 && s.prediction_ends.len() == 1 { return s.bits.length(s.target, s.prediction) }
+    // no word counts more often than the prediction has it; a word of the reference is never counted twice
+    count(mut s.left, s.prediction, s.vocabulary.size)
+    let hits: u64 = 0
+    let from: u64 = 0
+    for e in s.target_ends {
+        let r = s.target.view_of()[from..e.to_u64()]
+        s.bits.union(r, s.prediction, s.prediction_ends)
+        for k in 0..s.bits.found.len() {
+            let bits = s.bits.found[k]
+            while bits != 0 {
+                let w = r[k * 64 + bits.trailing_zeros()].to_u64()
+                bits &= bits - 1
+                if s.left[w] > 0 {
+                    s.left[w] -= 1
+                    hits += 1
+                }
+            }
+        }
+        from = e.to_u64()
+    }
+    hits
+}
