@@ -22,14 +22,15 @@ together. The texts are 2,000 real pairs from each test set; `rouge-score-rs` is
 
 | | rouge-score | rapidrouge | rouge-score-rs | bloodrouge | against rouge-score-rs |
 |---|---|---|---|---|---|
-| XSum | 155 (482) | 31.8 (44.9) | 3.80 (8.24) | **1.19 (1.60)** | 3.2× (5.1×) |
-| CNN/DailyMail | 770 (1673) | 111 (142) | 14.7 (28.7) | **3.54 (4.53)** | 4.1× (6.3×) |
-| PubMed | 4780 (7302) | 253 (330) | 54.5 (90.1) | **9.39 (11.98)** | 5.8× (7.5×) |
+| XSum | 155 (479) | 31.9 (44.9) | 3.80 (8.23) | **0.87 (1.14)** | 4.4× (7.2×) |
+| CNN/DailyMail | 771 (1665) | 111 (142) | 14.7 (28.7) | **2.22 (3.06)** | 6.6× (9.4×) |
+| PubMed | 4772 (7282) | 253 (330) | 54.3 (90.3) | **5.48 (7.60)** | 9.9× (12×) |
 
-- For one type alone without stemming the gain is smaller, natively 2.3 to 4 times for rouge1, rouge2 and rougeL.
-- So it is on many threads, where one thread makes the Python objects of the answer: 1.7 to 6 times with 24.
-- `BootstrapAggregator` takes 31 ms where the others take 180 (2,000 scores of four types).
-- rougeLsum of two texts of 20,000 words without a line break: 2 MB of memory instead of 1.5 GB. Such texts are rare.
+- For one type alone without stemming the gain is smaller, natively 4.3 to 5.6 times for rouge1, rouge2 and rougeL.
+- So it is on many threads, where one thread makes the Python objects of the answer: 2.8 to 8.4 times with 24.
+  For short texts 8 threads are as good as 24, or better.
+- `BootstrapAggregator` takes 32 ms where the others take 179 (2,000 scores of four types).
+- rougeLsum of two texts of 20,000 words without a line break: 4 MB of memory instead of 1.5 GB. Such texts are rare.
 
 All tables are in [docs/RESULTS.md](docs/RESULTS.md), the rules of measuring in [docs/MEASURING.md](docs/MEASURING.md).
 
@@ -64,6 +65,7 @@ port stands beside each later step, and beside the same direct port in Rust.
   words are in the subsequence, and where there are several, the one Google's code picks. One bit for each cell of the
   table is enough to go back the way it does.
 - **Words are numbers.** One pass of SIMD finds words and lines; a word of up to 16 letters is compared as two integers.
+  The tables are laid out so that the processor seldom guesses wrong whether a word is new.
 - **Stemming without loops over letters.** Whether a letter is a consonant is one bit, worked out once a word; stems are
   remembered from one text to the next.
 
