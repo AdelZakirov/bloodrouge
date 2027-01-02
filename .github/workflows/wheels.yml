@@ -83,6 +83,12 @@ jobs:
       - name: Python 3.14
         if: ${{ !cancelled() }}
         run: check/on_github.sh 3.14
+      - name: the oldest Linux
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: |
+          pip install -q uv==0.12.3
+          uv python install 3.12
+          check/on_old_linux.sh
   on-main:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest

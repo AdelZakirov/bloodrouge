@@ -6,5 +6,5 @@
 from bloodrouge.rouge_scorer import RougeScorer
 from bloodrouge.scoring import AggregateScore, BootstrapAggregator, Score
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 __all__ = ["AggregateScore", "BootstrapAggregator", "RougeScorer", "Score"]

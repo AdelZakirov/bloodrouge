@@ -12,6 +12,8 @@ shows every bit of a float and tells `0` from `0.0`. All of these must find no d
 | `check/stems.py` | The stemmer against NLTK's, on word lists and on made-up words |
 | `check/edges.py` | 1,018 calls at the corners of the interface: empty texts, wrong types, bytes, ties in `score_multi`, batches of many sizes, settings changed on the way, other functions and patterns put into the default tokenizer, scores as keys, tokenizers that return odd things, pickling, bootstrap intervals from a fixed seed; answers and errors must be equal |
 | `check/long_run.py` | Memory, threads, forks, scorers in cycles, Ctrl-C in a batch, a text of more than 8 million lines, what long texts leave behind, wrong arguments |
+| `check/old_linux.py` | On an old Linux: each name that the module asks of the C library is in the very file that the module names for it, the module loads, and its scores are right |
+| `check/on_old_linux.sh` | `old_linux.py`, `edges.py` and random pairs with the wheel on CentOS 7, which has glibc 2.17, the oldest that the wheel's name allows |
 | `blood test` | The fast way against the direct port, in Blood |
 | `check/mutants.py` | Puts faults into the code, one at a time; the checks must notice each |
 
@@ -32,3 +34,14 @@ could be kept unseen. The check was made stricter and one more fault of that kin
 That run was on Linux. Most of these checks, with fewer random pairs and words, also run on GitHub for every change
 (`.github/workflows/wheels.yml`): on Linux and on macOS with Apple silicon, with Python 3.10, 3.12 and 3.14, on the very wheels
 that are then published.
+
+## 0.1.1, 2027-01-02
+
+0.1.0 did not load on CentOS 7 and Amazon Linux 2: the module looked for `__tls_get_addr` in `libc.so.6`, and only newer
+glibc forgives that. Nobody had loaded it on a system that old. `check/old_linux.py` refuses the 0.1.0 wheel, on Ubuntu 20.04
+too, where it does load.
+
+The 0.1.1 wheel for Linux passes `check/on_old_linux.sh` with Python 3.12 on CentOS 7 (glibc 2.17), Amazon Linux 2 (2.26),
+Ubuntu 20.04 (2.31) and Ubuntu 24.04 (2.39), and `check/long_run.py` on the first two. All the runs listed above were repeated
+with it, without any difference, but for the 41 faults: the core and the Python code are those of 0.1.0. On GitHub the check on
+CentOS 7 now runs for every change.

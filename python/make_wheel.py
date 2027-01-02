@@ -19,12 +19,12 @@ MACOS = "15.0"  # the oldest that Blood 0.0.28 names
 TAG = f"cp310-abi3-macosx_{MACOS.replace('.', '_')}_arm64" if MAC else "cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64"
 
 # What the core takes from the C library, and since when it is there. The linker gets empty libraries made from this
-# list, so that the module asks for nothing newer than glibc 2.17, whatever the machine has that builds it.
+# list, so that the module asks for nothing newer than glibc 2.17, whatever the machine has that builds it. Each name has to stand
+# under the library that has it in glibc 2.17: check/old_linux.py looks.
 LIBC = {
     "GLIBC_2.2.5": "__cxa_atexit __cxa_finalize __errno_location _exit _longjmp _setjmp calloc close dprintf environ fcntl free getpagesize "
     "getpid getppid madvise malloc memchr memcmp memmove memset mmap mprotect munmap nanosleep open posix_memalign pthread_self read realloc "
     "sched_yield snprintf strlen syscall write",
-    "GLIBC_2.3": "__tls_get_addr",
     "GLIBC_2.3.2": "__register_atfork",
     "GLIBC_2.14": "memcpy",
     "GLIBC_2.16": "getauxval",
@@ -32,6 +32,7 @@ LIBC = {
 }
 LIBS = {
     "libc.so.6": LIBC,
+    "ld-linux-x86-64.so.2": {"GLIBC_2.3": "__tls_get_addr"},  # under libc.so.6, where 0.1.0 had it, glibc 2.17 and 2.26 do not load the module
     "libpthread.so.0": {"GLIBC_2.3.2": "pthread_cond_signal pthread_cond_wait", "GLIBC_2.2.5": "pthread_create pthread_join pthread_key_create pthread_mutex_lock pthread_mutex_unlock pthread_setspecific"},
     "libdl.so.2": {"GLIBC_2.2.5": "dlerror dlsym"},
 }

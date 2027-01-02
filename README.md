@@ -74,7 +74,8 @@ The core is written in [Blood](https://blood-lang.org), an early pre-alpha langu
 You need Python 3.10 or later and one of these:
 
 - Linux on x86-64 with glibc 2.17 or later and a processor with AVX2, which most have had since about 2013. On an older
-  one the import fails with an `ImportError` that says so.
+  processor the import fails with an `ImportError` that says so. CentOS 7 and Amazon Linux 2 need bloodrouge 0.1.1, as 0.1.0
+  does not load there, and Python 3.13 or older, as NumPy has no wheels for 3.14 on such old systems.
 - macOS 15 or later on Apple silicon. The scores are checked there, but we have not measured the speed.
 
 There is no wheel yet for Windows, Intel Macs, Linux on ARM, Alpine or the free-threaded build of Python.
